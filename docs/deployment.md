@@ -28,6 +28,29 @@ In the dashboard, import the file under the service's Environment settings. If c
 the service manually, choose a Web Service; the processor exposes HTTP health and API
 routes. The Render CLI is not installed in this workspace.
 
+### Docker setup (2026-11-29)
+
+OrbStack was launched and its Docker daemon responded successfully (29.8.2).
+The Docker build installs dependencies with pinned `uv` 0.13.10 via its system
+pip-compatible interface, preserving the explicit CPU PyTorch index and package pins.
+This requirements-based install does not consume `uv.lock`.
+The Dockerfile now downloads pinned FaceNet weights before copying application code,
+so code-only changes can reuse the model layer. Runtime remains one Uvicorn process
+on port 8000, running as the `grabpic` user.
+Local `docker build --platform linux/amd64 -t grabpic-processor:render ml` passed,
+including CPU dependency installation and the pinned vggface2 model download.
+An offline container check as the image's non-root user confirmed torch 2.2.2+cpu,
+NumPy 1.26.4 and cached FaceNet model loading with networking disabled.
+Build log: `/private/tmp/grabpic-render-uv-build.log`. No service runtime, real inference
+or Render deployment was tested in this check.
+
+For a manually configured Render Web Service, select Docker, branch `master`, root
+directory `ml`, Dockerfile `./Dockerfile`, and leave Docker Command unset to use the
+image CMD. Set health check `/ready`, one instance, and a persistent disk mounted
+at `/var/lib/grabpic`. Secrets were added in Render according to Manav; their actual
+Render configuration has not been inspected. Local Docker changes must reach the
+selected Git branch before a repository-based Render build includes them.
+
 Use /health for liveness and /ready for loaded-model readiness. A ready response
 is not proof of inference quality. Verify authenticated /process, /cancel and /embed,
 a disposable full event, callbacks, restart recovery, disk persistence, peak RSS and
