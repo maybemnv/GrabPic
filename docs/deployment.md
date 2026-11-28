@@ -12,6 +12,22 @@ persistent disk. Set existing PROCESSOR_TOKEN, PROCESSOR_CALLBACK_TOKEN,
 WORKER_CALLBACK_URL, R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY
 securely. Never give the processor Convex credentials.
 
+## Render setup status (2026-11-29)
+
+The local-only `.env.render.prod` import file contains existing R2 settings and
+shared processor tokens copied from the root `.env` at Manav's request. There are
+no remaining placeholders. The callback uses the Worker host provided by Manav
+(`https://grabpic-api.manavkauahal99.workers.dev/internal/processor/results`);
+its live route and callback token were verified with curl as recorded below. The
+previously generated processor tokens in this file were replaced with the existing
+shared values. This file is git-ignored, has permissions 600, and must not be committed.
+Credentials appeared in earlier inspection output; rotation remains recommended.
+No Render service has been deployed or verified yet. The repository Blueprint defines
+`grabpic-processor-staging`; use that staging service for acceptance before production.
+In the dashboard, import the file under the service's Environment settings. If creating
+the service manually, choose a Web Service; the processor exposes HTTP health and API
+routes. The Render CLI is not installed in this workspace.
+
 Use /health for liveness and /ready for loaded-model readiness. A ready response
 is not proof of inference quality. Verify authenticated /process, /cancel and /embed,
 a disposable full event, callbacks, restart recovery, disk persistence, peak RSS and
