@@ -22,6 +22,7 @@ dist/
 # Environment variables (user-provided secrets)
 .env
 .env.local
+.env.render.prod
 apps/api/.dev.vars
 apps/api/.convex/
 apps/api/.wrangler/
