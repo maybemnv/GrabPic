@@ -51,6 +51,25 @@ at `/var/lib/grabpic`. Secrets were added in Render according to Manav; their ac
 Render configuration has not been inspected. Local Docker changes must reach the
 selected Git branch before a repository-based Render build includes them.
 
+### Live Worker and Convex checks (2026-11-29)
+
+- Worker `https://grabpic-api.manavkauahal99.workers.dev/health`: HTTP 200,
+  `status: ok`.
+- Worker `/health/processing`: HTTP 200, `database: connected`. This checks
+  authenticated Convex access, not processor readiness.
+- Configured production Convex URL `https://rare-mole-267.convex.cloud`:
+  authenticated `system:health` query returned HTTP 200, `success`, `status: ok`.
+  This does not establish deployment of the latest schema/functions.
+- Callback `/internal/processor/results`: curl POST with an empty JSON object
+  returned 401 without a token and 400 `VALIDATION_ERROR` with the token from
+  `.env.render.prod`, confirming route reachability and token agreement without
+  submitting results or modifying event data. Python urllib probes returned 403;
+  successful curl probes do not establish connectivity from Render.
+
+No Worker/Convex deployment or provider setting was changed by these checks.
+Processing, queue delivery, cron, inference and connectivity from Render remain
+unverified.
+
 Use /health for liveness and /ready for loaded-model readiness. A ready response
 is not proof of inference quality. Verify authenticated /process, /cancel and /embed,
 a disposable full event, callbacks, restart recovery, disk persistence, peak RSS and
