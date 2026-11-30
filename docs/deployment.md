@@ -5,10 +5,11 @@ and must not be followed as the current provisioning path. Cloudflare Pages,
 Worker/Queues, private R2 and Convex remain unchanged in architecture; their live
 activation is unverified. See [production audit](audits/2026-11-27-production-readiness.md).
 
-Before cutover, Manav must approve the Render instance and persistent-disk cost.
-Do not assume reported credits cover a resource. Deploy the prepared Docker service
-with one instance and one Uvicorn process; mount SQLite's PROCESSOR_DB_PATH on the
-persistent disk. Set existing PROCESSOR_TOKEN, PROCESSOR_CALLBACK_TOKEN,
+The staging Blueprint uses Render's free plan. It has no persistent disk: SQLite job
+state is lost on restart, redeploy, or idle spin-down, and idle spin-up can take about
+a minute. Use it only for disposable build checks; do not route real processing through
+it. For a pilot, move to a paid plan with a persistent disk. Keep one instance and one
+Uvicorn process. Set existing PROCESSOR_TOKEN, PROCESSOR_CALLBACK_TOKEN,
 WORKER_CALLBACK_URL, R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY
 securely. Never give the processor Convex credentials.
 
@@ -23,7 +24,8 @@ previously generated processor tokens in this file were replaced with the existi
 shared values. This file is git-ignored, has permissions 600, and must not be committed.
 Credentials appeared in earlier inspection output; rotation remains recommended.
 No Render service has been deployed or verified yet. The repository Blueprint defines
-`grabpic-processor-staging`; use that staging service for acceptance before production.
+`grabpic-processor-staging` on the free plan; its ephemeral SQLite makes it unsuitable
+for end-to-end job acceptance.
 In the dashboard, import the file under the service's Environment settings. If creating
 the service manually, choose a Web Service; the processor exposes HTTP health and API
 routes. The Render CLI is not installed in this workspace.
@@ -46,10 +48,18 @@ or Render deployment was tested in this check.
 
 For a manually configured Render Web Service, select Docker, branch `master`, root
 directory `ml`, Dockerfile `./Dockerfile`, and leave Docker Command unset to use the
-image CMD. Set health check `/ready`, one instance, and a persistent disk mounted
-at `/var/lib/grabpic`. Secrets were added in Render according to Manav; their actual
+image CMD. Set health check `/ready` and one instance. The free plan has no persistent
+disk at `/var/lib/grabpic`. Secrets were added in Render according to Manav; their actual
 Render configuration has not been inspected. Local Docker changes must reach the
 selected Git branch before a repository-based Render build includes them.
+
+### Cloudflare Pages build note (2026-11-30)
+
+The supplied Pages log shows the Next.js build succeeded, then Pages failed because
+it looked for output directory `out` at the repository root. Set the Pages build output
+directory to `apps/web/out`; keep the root directory at the repository root so the
+root `functions/` invite handler is included. The provided build command can remain
+`pnpm install --frozen-lockfile && pnpm --filter @grabpic/web build`.
 
 ### Live Worker and Convex checks (2026-11-29)
 
