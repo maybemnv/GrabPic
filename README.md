@@ -23,6 +23,13 @@ activation, and measured staging acceptance remain open. See the
 [verified deployment snapshot](docs/GRABPIC_AGENT_DEPLOYMENT.md#9-current-known-status-as-of-2026-10-16)
 and [progress checklist](docs/progress.md) before resuming deployment.
 
+Live checks on 2026-11-29 returned HTTP 200 from the Worker `/health` and
+`/health/processing` routes and from the production Convex `system:health` query;
+the processor callback route rejected unauthenticated and malformed posts as
+expected. This confirms reachability and token agreement only. Processing, queue
+delivery, cron, inference, and connectivity from Render remain unverified. See
+[deployment](docs/deployment.md#live-worker-and-convex-checks-2026-11-29).
+
 ## Local development and verification
 
 ```bash
