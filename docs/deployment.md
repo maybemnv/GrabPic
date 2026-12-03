@@ -63,6 +63,11 @@ compatibility date. Keep the root directory at the repository root so the root
 `functions/` invite handler is included. The build command remains
 `pnpm install --frozen-lockfile && pnpm --filter @grabpic/web build`.
 
+Wrangler also controls build environment variables once this file is present.
+Its `vars` preserve the existing preview and production `NEXT_PUBLIC_API_URL`
+(`https://grabpic-api.manavkauahal99.workers.dev`) and `NODE_VERSION` (`22`);
+omitting them causes the web build to fail before export.
+
 ### Live Worker and Convex checks (2026-11-29)
 
 - Worker `https://grabpic-api.manavkauahal99.workers.dev/health`: HTTP 200,
@@ -360,8 +365,9 @@ Create a Pages project from the GitHub repo with:
 | `NEXT_PUBLIC_API_URL` | `https://api.grabpic.app` (build time; the build fails without it) |
 | `NEXT_PUBLIC_POSTHOG_API_KEY` | optional |
 
-The root `wrangler.json` is the source of truth for the output directory and
-Pages Functions compatibility date. Keep it at the repository root alongside
+The root `wrangler.json` is the source of truth for the output directory,
+build variables and Pages Functions compatibility date. Update its public API URL
+when switching to the custom API domain shown above. Keep it at the repository root alongside
 `functions/`; the API Worker uses its separate `apps/api/wrangler.toml`.
 
 Add the custom domain `grabpic.app`. If you stay on a `*.pages.dev` address,
