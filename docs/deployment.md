@@ -55,10 +55,12 @@ selected Git branch before a repository-based Render build includes them.
 
 ### Cloudflare Pages build note (2026-11-30)
 
-The supplied Pages log shows the Next.js build succeeded, then Pages failed because
-it looked for output directory `out` at the repository root. Set the Pages build output
-directory to `apps/web/out`; keep the root directory at the repository root so the
-root `functions/` invite handler is included. The provided build command can remain
+The Pages deployment log confirms the Next.js build succeeded, then Pages failed
+because the dashboard pointed to output directory `out` at the repository root.
+The root `wrangler.json` now sets `pages_build_output_dir` to `apps/web/out`, overriding
+that dashboard value on the next Git build. It preserves the existing Pages
+compatibility date. Keep the root directory at the repository root so the root
+`functions/` invite handler is included. The build command remains
 `pnpm install --frozen-lockfile && pnpm --filter @grabpic/web build`.
 
 ### Live Worker and Convex checks (2026-11-29)
@@ -357,6 +359,10 @@ Create a Pages project from the GitHub repo with:
 | `NODE_VERSION` | `22` |
 | `NEXT_PUBLIC_API_URL` | `https://api.grabpic.app` (build time; the build fails without it) |
 | `NEXT_PUBLIC_POSTHOG_API_KEY` | optional |
+
+The root `wrangler.json` is the source of truth for the output directory and
+Pages Functions compatibility date. Keep it at the repository root alongside
+`functions/`; the API Worker uses its separate `apps/api/wrangler.toml`.
 
 Add the custom domain `grabpic.app`. If you stay on a `*.pages.dev` address,
 add that exact origin to **both** the R2 CORS policy (phase 2) and the Worker:
