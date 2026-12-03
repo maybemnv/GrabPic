@@ -57,7 +57,7 @@ selected Git branch before a repository-based Render build includes them.
 
 The Pages deployment log confirms the Next.js build succeeded, then Pages failed
 because the dashboard pointed to output directory `out` at the repository root.
-The root `wrangler.json` now sets `pages_build_output_dir` to `apps/web/out`, overriding
+The root `wrangler.toml` now sets `pages_build_output_dir` to `apps/web/out`, overriding
 that dashboard value on the next Git build. It preserves the existing Pages
 compatibility date. Keep the root directory at the repository root so the root
 `functions/` invite handler is included. The build command remains
@@ -365,10 +365,12 @@ Create a Pages project from the GitHub repo with:
 | `NEXT_PUBLIC_API_URL` | `https://api.grabpic.app` (build time; the build fails without it) |
 | `NEXT_PUBLIC_POSTHOG_API_KEY` | optional |
 
-The root `wrangler.json` is the source of truth for the output directory,
+The root `wrangler.toml` is the source of truth for the output directory,
 build variables and Pages Functions compatibility date. Update its public API URL
 when switching to the custom API domain shown above. Keep it at the repository root alongside
-`functions/`; the API Worker uses its separate `apps/api/wrangler.toml`.
+`functions/`; the API Worker uses its separate `apps/api/wrangler.toml`. Both
+configs use TOML so Wrangler discovers the nearest file without a root JSON
+config taking precedence over the API config.
 
 Add the custom domain `grabpic.app`. If you stay on a `*.pages.dev` address,
 add that exact origin to **both** the R2 CORS policy (phase 2) and the Worker:

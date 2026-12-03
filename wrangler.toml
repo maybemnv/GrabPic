@@ -1,0 +1,7 @@
+name = "grabpic"
+pages_build_output_dir = "apps/web/out"
+compatibility_date = "2026-10-15"
+
+[vars]
+NEXT_PUBLIC_API_URL = "https://grabpic-api.manavkauahal99.workers.dev"
+NODE_VERSION = "22"
