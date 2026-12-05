@@ -138,3 +138,19 @@ export interface ApiError {
   error: string
   code: string
 }
+
+export interface OrganizerEventResponse {
+  id: string
+  name: string
+  passcode: string
+  invite_token: string
+  created_at: number
+  expires_at: number
+  status: string
+  photo_count: number
+  face_count: number
+  organizer_email: string
+  organizer_name: string
+  max_photos: number
+  tier: 'free' | 'pro'
+}

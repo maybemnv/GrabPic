@@ -1,3 +1,5 @@
+import type { OrganizerEventResponse } from '@grabpic/types'
+
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -96,7 +98,7 @@ export function createEvent(payload: CreateEventPayload) {
 }
 
 export function getEvent(eventId: string, organizerToken: string) {
-  return request<Record<string, unknown>>(`/events/${eventId}`, {
+  return request<OrganizerEventResponse>(`/events/${eventId}`, {
     headers: organizerHeaders(organizerToken),
   })
 }
