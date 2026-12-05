@@ -24,6 +24,7 @@ export default function OrganizerPage() {
   const [name, setName] = useState('')
   const [event, setEvent] = useState<CreateEventResponse | null>(null)
   const [photos, setPhotos] = useState<File[]>([])
+  const [uploadedPhotoIds, setUploadedPhotoIds] = useState<string[] | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState('')
   const [processingStatus, setProcessingStatus] = useState<string | null>(null)
@@ -58,45 +59,52 @@ export default function OrganizerPage() {
   }
 
   async function handleUpload() {
-    if (!event || photos.length === 0) return
+    if (!event || (!uploadedPhotoIds && photos.length === 0)) return
     setUploading(true)
     setError('')
     try {
-      setUploadProgress('Requesting upload URLs…')
-      const { uploadUrls } = await getUploadUrls(
-        event.eventId,
-        event.organizerToken,
-        photos.map((f) => ({
-          filename: f.name,
-          size: f.size,
-          type: f.type,
-        })),
-      )
-
-      setUploadProgress(`Uploading ${photos.length} photos…`)
-      const results = await Promise.allSettled(
-        uploadUrls.map((u, i) => uploadPhoto(u.uploadUrl, photos[i]).then(() => u.photoId)),
-      )
-
-      const succeeded = results
-        .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
-        .map((r) => r.value)
-
-      const failed = results.filter((r) => r.status === 'rejected').length
-
-      if (failed > 0) {
-        setUploadProgress('Processing has not started.')
-        throw new Error(
-          `${failed} upload(s) failed. Retry Upload & Process to upload the full collection again.`,
+      let photoIds = uploadedPhotoIds
+      if (!photoIds) {
+        setUploadProgress('Requesting upload URLs…')
+        const { uploadUrls } = await getUploadUrls(
+          event.eventId,
+          event.organizerToken,
+          photos.map((f) => ({
+            filename: f.name,
+            size: f.size,
+            type: f.type,
+          })),
         )
+
+        setUploadProgress(`Uploading ${photos.length} photos…`)
+        const results = await Promise.allSettled(
+          uploadUrls.map((u, i) => uploadPhoto(u.uploadUrl, photos[i]).then(() => u.photoId)),
+        )
+
+        const succeeded = results
+          .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
+          .map((r) => r.value)
+
+        const failed = results.filter((r) => r.status === 'rejected').length
+
+        if (failed > 0) {
+          setUploadProgress('Processing has not started.')
+          throw new Error(
+            `${failed} upload(s) failed. Retry Upload & Process to upload the full collection again.`,
+          )
+        }
+
+        photoIds = succeeded
+        setUploadedPhotoIds(photoIds)
       }
 
       setUploadProgress('Confirming upload…')
-      const confirm = await confirmUpload(event.eventId, event.organizerToken, succeeded)
+      const confirm = await confirmUpload(event.eventId, event.organizerToken, photoIds)
       setUploadProgress(
         `Processing started${confirm.estimatedTime ? ` (est. ${confirm.estimatedTime}s)` : ''}.`,
       )
 
+      setProcessingStatus('processing')
       pollingRef.current = setInterval(async () => {
         try {
           const status = await getEventStatus(event.eventId, event.organizerToken)
@@ -267,47 +275,55 @@ export default function OrganizerPage() {
                 <div className="rounded-card border border-border bg-ivory p-6">
                   <h2 className="text-lg font-semibold text-ink mb-4">Upload Photos</h2>
 
-                  <div
-                    className="flex flex-col items-center justify-center rounded-input border-2 border-dashed border-border bg-paper px-6 py-10 cursor-pointer transition-colors hover:border-terracotta/40 hover:bg-oat/20"
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click()
-                    }}
-                  >
-                    <Upload className="w-6 h-6 text-muted mb-2" />
-                    <p className="text-sm text-muted text-center">
-                      {photos.length > 0
-                        ? `${photos.length} photo${photos.length !== 1 ? 's' : ''} selected`
-                        : 'Drag and drop photos, or click to browse'}
-                    </p>
-                    <p className="text-xs text-muted/60 mt-1">JPEG, PNG, WebP</p>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => setPhotos(Array.from(e.target.files || []))}
-                      className="hidden"
-                    />
-                  </div>
-
-                  {photos.length > 0 && (
-                    <div className="mt-4 flex items-center gap-3">
-                      <Button onClick={handleUpload} loading={uploading}>
-                        <Upload className="w-4 h-4" />
-                        Upload & Process
-                      </Button>
-                      {!uploading && (
-                        <Button variant="ghost" onClick={() => setPhotos([])}>
-                          Clear
-                        </Button>
-                      )}
+                  {!uploadedPhotoIds && (
+                    <div
+                      className="flex flex-col items-center justify-center rounded-input border-2 border-dashed border-border bg-paper px-6 py-10 cursor-pointer transition-colors hover:border-terracotta/40 hover:bg-oat/20"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={handleDrop}
+                      onClick={() => fileInputRef.current?.click()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click()
+                      }}
+                    >
+                      <Upload className="w-6 h-6 text-muted mb-2" />
+                      <p className="text-sm text-muted text-center">
+                        {photos.length > 0
+                          ? `${photos.length} photo${photos.length !== 1 ? 's' : ''} selected`
+                          : 'Drag and drop photos, or click to browse'}
+                      </p>
+                      <p className="text-xs text-muted/60 mt-1">JPEG, PNG, WebP</p>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) => setPhotos(Array.from(e.target.files || []))}
+                        className="hidden"
+                      />
                     </div>
                   )}
+
+                  {(photos.length > 0 || uploadedPhotoIds) &&
+                    processingStatus !== 'processing' &&
+                    processingStatus !== 'ready' && (
+                      <div className="mt-4 flex items-center gap-3">
+                        <Button onClick={handleUpload} loading={uploading}>
+                          <Upload className="w-4 h-4" />
+                          {uploadedPhotoIds
+                            ? processingStatus === 'failed'
+                              ? 'Retry processing'
+                              : 'Retry confirmation'
+                            : 'Upload & Process'}
+                        </Button>
+                        {!uploading && !uploadedPhotoIds && (
+                          <Button variant="ghost" onClick={() => setPhotos([])}>
+                            Clear
+                          </Button>
+                        )}
+                      </div>
+                    )}
 
                   {uploadProgress && <p className="mt-3 text-sm text-muted">{uploadProgress}</p>}
 

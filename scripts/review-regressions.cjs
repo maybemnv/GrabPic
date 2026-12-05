@@ -7,6 +7,8 @@ async function main() {
   })
   let failures = 0
   const cases = {
+    confirmationRetry: (page) => confirmationRetry(page, 'network'),
+    queueRetry: (page) => confirmationRetry(page, 'queue'),
     async analytics(page) {
       const analyticsRequests = []
       await page.route('**/*', (route) => {
@@ -258,3 +260,71 @@ main().catch((e) => {
   console.error(e.message)
   process.exitCode = 1
 })
+
+async function confirmationRetry(page, failure) {
+  let initiations = 0
+  let puts = 0
+  const confirmations = []
+  await page.route('https://api.grabpic.test/**', (route) => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname === '/events')
+      return route.fulfill({
+        json: {
+          eventId: 'qa',
+          passcode: '123456',
+          organizerToken: 'fixture',
+          shareUrl: 'http://localhost/attendee?invite=qa',
+          qrCode: '',
+          expiresAt: 1900000000,
+        },
+      })
+    if (pathname.endsWith('/upload')) {
+      initiations++
+      if (confirmations.length)
+        return route.fulfill({ status: 409, json: { error: 'Uploads closed' } })
+      return route.fulfill({
+        json: {
+          uploadUrls: [
+            {
+              photoId: 'photo_12345678',
+              uploadUrl: 'https://api.grabpic.test/put/1',
+              filename: '1.jpg',
+            },
+          ],
+        },
+      })
+    }
+    if (pathname.startsWith('/put/')) {
+      puts++
+      return route.fulfill({ status: 200, body: '' })
+    }
+    if (pathname.endsWith('/confirm')) {
+      confirmations.push(route.request().postDataJSON().photoIds)
+      if (confirmations.length === 1)
+        return failure === 'network'
+          ? route.abort('failed')
+          : route.fulfill({ status: 502, json: { error: 'Processing service unavailable' } })
+      return route.fulfill({ json: { status: 'processing', jobId: 'job_1' } })
+    }
+    return route.fulfill({ json: { status: 'processing', photoCount: 1, faceCount: 0 } })
+  })
+  await page.goto('http://127.0.0.1:3100/organizer')
+  await page.getByLabel('Event Name').fill('Retry event')
+  await page.getByLabel('Your Email').fill('qa@example.com')
+  await page.getByLabel('Your Name', { exact: true }).fill('QA')
+  await page.getByRole('button', { name: 'Create Event', exact: true }).click()
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: '1.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture') })
+  await page.getByRole('button', { name: 'Upload & Process' }).click()
+  await page.waitForFunction(
+    () =>
+      document.body.textContent.includes('Failed to fetch') ||
+      document.body.textContent.includes('Processing service unavailable'),
+  )
+  await page.getByRole('button', { name: 'Retry confirmation' }).click()
+  await page.waitForFunction(() => document.body.textContent.includes('Processing started'))
+  assert.equal(initiations, 1, 'Confirmation retries must not request new upload URLs')
+  assert.equal(puts, 1, 'Confirmation retries must not upload new originals')
+  assert.deepEqual(confirmations, [['photo_12345678'], ['photo_12345678']])
+}
