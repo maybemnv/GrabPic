@@ -7,6 +7,26 @@ async function main() {
   })
   let failures = 0
   const cases = {
+    async analytics(page) {
+      const analyticsRequests = []
+      await page.route('**/*', (route) => {
+        if (/analytics\.grabpic\.test|posthog\.com/.test(route.request().url())) {
+          analyticsRequests.push(route.request().url())
+          return route.fulfill({ json: {} })
+        }
+        if (route.request().url().startsWith('https://api.grabpic.test/'))
+          return route.fulfill({ json: { eventId: 'qa', name: 'QA Event' } })
+        return route.continue()
+      })
+      await page.goto('http://127.0.0.1:3100/attendee?invite=private-invite-fixture')
+      await page.getByRole('checkbox').waitFor()
+      await page.waitForTimeout(1500)
+      assert.equal(
+        analyticsRequests.length,
+        0,
+        'Demo pages must not load or send third-party analytics',
+      )
+    },
     async uploads(page) {
       let confirm = 0
       let batch = 0
@@ -165,6 +185,7 @@ async function main() {
   }
   try {
     for (const [name, run] of Object.entries(cases)) {
+      if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) continue
       const context = await browser.newContext({ permissions: ['camera'] })
       const page = await context.newPage()
       page.setDefaultTimeout(10000)

@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { PostHogProvider } from '../components/PostHogProvider'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -17,9 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       </head>
       <body>
-        <Suspense>
-          <PostHogProvider>{children}</PostHogProvider>
-        </Suspense>
+        <Suspense>{children}</Suspense>
       </body>
     </html>
   )
