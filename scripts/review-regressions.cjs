@@ -96,6 +96,57 @@ async function main() {
       assert.equal(confirm, 1)
       assert.equal(confirmed.length, 2, 'Retry must confirm the full collection')
     },
+    async consent(page) {
+      await page.route('https://api.grabpic.test/**', (route) =>
+        route.fulfill({ json: { eventId: 'qa', name: 'QA Event' } }),
+      )
+      await page.goto('http://127.0.0.1:3100/attendee?invite=fixture')
+      const consent = page.getByRole('checkbox')
+      await consent.check()
+      await page.getByRole('button', { name: 'Open Camera' }).click()
+      await page.waitForFunction(() => document.querySelector('video')?.videoWidth > 0)
+      await page.evaluate(() => {
+        window.cameraTracks = document.querySelector('video').srcObject.getTracks()
+      })
+      await consent.uncheck()
+      await page.waitForFunction(() =>
+        window.cameraTracks.every((track) => track.readyState === 'ended'),
+      )
+      assert.equal(await page.getByRole('button', { name: 'Capture Selfie' }).count(), 0)
+      assert.equal(await page.getByRole('button', { name: 'Open Camera' }).isDisabled(), true)
+      await consent.check()
+      await page.getByRole('button', { name: 'Open Camera' }).click()
+      await page.waitForFunction(() => document.querySelector('video')?.videoWidth > 0)
+      await page.getByRole('button', { name: 'Capture Selfie' }).click()
+      await consent.uncheck()
+      assert.equal(await page.getByRole('img', { name: 'Your selfie' }).count(), 0)
+    },
+    async delayedCamera(page) {
+      await page.addInitScript(() => {
+        const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        navigator.mediaDevices.getUserMedia = async (...args) => {
+          const stream = await original(...args)
+          window.delayedTracks = stream.getTracks()
+          await new Promise((resolve) => {
+            window.releaseCamera = resolve
+          })
+          return stream
+        }
+      })
+      await page.route('https://api.grabpic.test/**', (route) =>
+        route.fulfill({ json: { eventId: 'qa', name: 'QA Event' } }),
+      )
+      await page.goto('http://127.0.0.1:3100/attendee?invite=fixture')
+      await page.getByRole('checkbox').check()
+      await page.getByRole('button', { name: 'Open Camera' }).click()
+      await page.waitForFunction(() => !!window.releaseCamera)
+      await page.getByRole('checkbox').uncheck()
+      await page.evaluate(() => window.releaseCamera())
+      await page.waitForFunction(() =>
+        window.delayedTracks.every((track) => track.readyState === 'ended'),
+      )
+      assert.equal(await page.locator('video').count(), 0)
+    },
     async lightbox(page) {
       await page.addInitScript(() => {
         window.dialogCalls = { open: 0, close: 0 }
