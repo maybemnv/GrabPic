@@ -122,7 +122,7 @@ def _drain() -> None:
             with _connect() as db:
                 row = db.execute(
                     "SELECT job_id, payload FROM jobs WHERE status = 'accepted' "
-                    "AND next_attempt_at <= ? ORDER BY rowid LIMIT 1", (int(time.time()),)
+                    "AND next_attempt_at <= ? ORDER BY next_attempt_at, rowid LIMIT 1", (int(time.time()),)
                 ).fetchone()
                 if not row:
                     next_retry = db.execute(

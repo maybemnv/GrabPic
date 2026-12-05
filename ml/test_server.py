@@ -339,6 +339,34 @@ class ProcessorServerTests(unittest.TestCase):
             self.assertEqual(retry.call_args.args[0]["job_id"], "old")
             self.assertEqual(get_job("old")["status"], "complete")
 
+    def test_slow_callback_retries_do_not_starve_new_jobs(self):
+        from processor import CallbackDeliveryFailed
+        from server import _drain, get_job, process, _wake_event
+
+        with mock.patch("server.kick_worker"):
+            for job_id in ("old_a", "old_b", "new"):
+                asyncio.run(process(_Request({
+                    "job_id": job_id, "event_id": "evt_1", "attempt": 1,
+                    "photos": [{"photo_id": "photo_1", "r2_key": "events/evt_1/photo_1.jpg"}],
+                })))
+        _wake_event.clear()
+        clock = [100]
+        seen = []
+
+        def run_job(request, **_):
+            job_id = request["job_id"]
+            seen.append(job_id)
+            clock[0] += 31
+            if job_id != "new" and seen.count(job_id) == 1:
+                raise CallbackDeliveryFailed()
+
+        with mock.patch("server.time.time", side_effect=lambda: clock[0]), mock.patch("server.process_event_job", side_effect=run_job), mock.patch("server.threading.Timer"):
+            _drain()
+        self.assertEqual(seen[:3], ["old_a", "old_b", "new"])
+        self.assertEqual(seen[3:], ["old_a", "old_b"])
+        for job_id in ("old_a", "old_b", "new"):
+            self.assertEqual(get_job(job_id)["status"], "complete")
+
     def test_cancelled_callback_retry_is_not_run(self):
         from processor import CallbackDeliveryFailed
         from server import _drain, cancel, get_job, process, _wake_event
