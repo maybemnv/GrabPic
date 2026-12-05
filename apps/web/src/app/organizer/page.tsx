@@ -49,8 +49,9 @@ export default function OrganizerPage() {
       try {
         const status = await getEventStatus(eventId, organizerToken)
         if (!active) return
-        setProcessingStatus(status.status)
-        if (status.status !== 'processing') return
+        setProcessingStatus(status.error ? 'failed' : status.status)
+        if (status.error) setError(status.error)
+        if (status.error || status.status !== 'processing') return
       } catch {
         if (!active) return
       }
@@ -70,6 +71,21 @@ export default function OrganizerPage() {
     try {
       const token = resumeToken.trim()
       const saved = await getEvent(resumeEventId.trim(), token)
+      let photoIds: unknown = null
+      try {
+        photoIds = JSON.parse(sessionStorage.getItem(`grabpic:uploaded:${saved.id}`) || 'null')
+      } catch {
+        // Storage may be unavailable; saved credentials still restore the event.
+      }
+      setUploadedPhotoIds(
+        Array.isArray(photoIds) &&
+          photoIds.length > 0 &&
+          photoIds.length <= 1000 &&
+          photoIds.every((id) => typeof id === 'string' && /^photo_[a-f0-9]{8}$/i.test(id)) &&
+          new Set(photoIds).size === photoIds.length
+          ? photoIds
+          : null,
+      )
       setEventName(saved.name)
       setEvent({
         eventId: saved.id,
@@ -143,6 +159,11 @@ export default function OrganizerPage() {
 
         photoIds = succeeded
         setUploadedPhotoIds(photoIds)
+        try {
+          sessionStorage.setItem(`grabpic:uploaded:${event.eventId}`, JSON.stringify(photoIds))
+        } catch {
+          setError('Browser storage is unavailable. Keep this tab open to retry processing.')
+        }
       }
 
       setUploadProgress('Confirming upload…')

@@ -52,6 +52,8 @@ async function main() {
     },
     confirmationRetry: (page) => confirmationRetry(page, 'network'),
     queueRetry: (page) => confirmationRetry(page, 'queue'),
+    confirmationReload: (page) => confirmationRetry(page, 'network', true),
+    queueReload: (page) => confirmationRetry(page, 'queue', true),
     async analytics(page) {
       const analyticsRequests = []
       await page.route('**/*', (route) => {
@@ -304,7 +306,7 @@ main().catch((e) => {
   process.exitCode = 1
 })
 
-async function confirmationRetry(page, failure) {
+async function confirmationRetry(page, failure, reload = false) {
   let initiations = 0
   let puts = 0
   const confirmations = []
@@ -313,7 +315,7 @@ async function confirmationRetry(page, failure) {
     if (pathname === '/events')
       return route.fulfill({
         json: {
-          eventId: 'qa',
+          eventId: 'evt_12345678',
           passcode: '123456',
           organizerToken: 'fixture',
           shareUrl: 'http://localhost/attendee?invite=qa',
@@ -349,7 +351,26 @@ async function confirmationRetry(page, failure) {
           : route.fulfill({ status: 502, json: { error: 'Processing service unavailable' } })
       return route.fulfill({ json: { status: 'processing', jobId: 'job_1' } })
     }
-    return route.fulfill({ json: { status: 'processing', photoCount: 1, faceCount: 0 } })
+    if (pathname === '/events/evt_12345678')
+      return route.fulfill({
+        json: {
+          id: 'evt_12345678',
+          name: 'Retry event',
+          passcode: '123456',
+          invite_token: 'a'.repeat(32),
+          expires_at: 1900000000,
+          status: 'processing',
+          photo_count: failure === 'queue' ? 1 : 0,
+        },
+      })
+    return route.fulfill({
+      json: {
+        status: 'processing',
+        photoCount: 1,
+        faceCount: 0,
+        error: failure === 'queue' && confirmations.length === 1 ? 'Queue dispatch failed' : null,
+      },
+    })
   })
   await page.goto('http://127.0.0.1:3100/organizer')
   await page.getByLabel('Event Name').fill('Retry event')
@@ -365,7 +386,20 @@ async function confirmationRetry(page, failure) {
       document.body.textContent.includes('Failed to fetch') ||
       document.body.textContent.includes('Processing service unavailable'),
   )
-  await page.getByRole('button', { name: 'Retry confirmation' }).click()
+  if (reload) {
+    const checkpoint = await page.evaluate(() => Object.values(sessionStorage).join(''))
+    assert.ok(checkpoint.includes('photo_12345678'))
+    assert.ok(!checkpoint.includes('fixture'), 'Organizer tokens must not be persisted')
+    await page.reload()
+    await page.getByLabel('Event ID', { exact: true }).fill('evt_12345678')
+    await page.getByLabel('Organizer token', { exact: true }).fill('fixture')
+    await page.getByRole('button', { name: 'Resume event' }).click()
+  }
+  await page
+    .getByRole('button', {
+      name: reload && failure === 'queue' ? 'Retry processing' : 'Retry confirmation',
+    })
+    .click()
   await page.waitForFunction(() => document.body.textContent.includes('Processing started'))
   assert.equal(initiations, 1, 'Confirmation retries must not request new upload URLs')
   assert.equal(puts, 1, 'Confirmation retries must not upload new originals')
