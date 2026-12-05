@@ -50,6 +50,14 @@ async function main() {
         ),
       )
     },
+    rejectedStoredUpload: (page) => rejectedConfirmation(page, 413, 'UPLOAD_TOO_LARGE', 0),
+    missingStoredUpload: (page) => rejectedConfirmation(page, 400, 'UPLOAD_NOT_FOUND', 0),
+    excessiveCollection: (page) => rejectedConfirmation(page, 409, 'MAX_PHOTOS_EXCEEDED', 0),
+    rejectionAfterAcceptance: (page) => rejectedConfirmation(page, 413, 'UPLOAD_TOO_LARGE', 1),
+    rejectionWithUnknownState: (page) => rejectedConfirmation(page, 413, 'UPLOAD_TOO_LARGE', null),
+    rateLimitedConfirmation: (page) => rejectedConfirmation(page, 429, 'RATE_LIMITED', 0),
+    unknownConfirmationRejection: (page) => rejectedConfirmation(page, 409, 'UNKNOWN_REJECTION', 0),
+    ambiguousServerRejection: (page) => rejectedConfirmation(page, 500, 'UPLOAD_TOO_LARGE', 0),
     confirmationRetry: (page) => confirmationRetry(page, 'network'),
     queueRetry: (page) => confirmationRetry(page, 'queue'),
     completedConfirmation: (page) => confirmationRetry(page, 'completed'),
@@ -409,4 +417,115 @@ async function confirmationRetry(page, failure, reload = false) {
   assert.equal(initiations, 1, 'Confirmation retries must not request new upload URLs')
   assert.equal(puts, 1, 'Confirmation retries must not upload new originals')
   assert.deepEqual(confirmations, [['photo_12345678'], ['photo_12345678']])
+}
+
+async function rejectedConfirmation(page, status, code, photoCount) {
+  let initiations = 0
+  let stateReads = 0
+  const confirmations = []
+  const definitive =
+    (status === 413 && code === 'UPLOAD_TOO_LARGE') ||
+    (status === 400 && code === 'UPLOAD_NOT_FOUND') ||
+    (status === 409 && code === 'MAX_PHOTOS_EXCEEDED')
+  const replace = definitive && photoCount === 0
+  await page.route('https://api.grabpic.test/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/events')
+      return route.fulfill({
+        json: {
+          eventId: 'evt_12345678',
+          passcode: '123456',
+          organizerToken: 'fixture',
+          shareUrl: '/e/fixture',
+          expiresAt: 1900000000,
+        },
+      })
+    if (path.endsWith('/upload')) {
+      initiations++
+      return route.fulfill({
+        json: {
+          uploadUrls: [
+            {
+              photoId: `photo_${String(initiations).padStart(8, '0')}`,
+              uploadUrl: 'https://api.grabpic.test/put',
+              filename: 'photo.jpg',
+            },
+          ],
+        },
+      })
+    }
+    if (path.endsWith('/confirm')) {
+      confirmations.push(route.request().postDataJSON().photoIds)
+      if (confirmations.length === 1)
+        return route.fulfill({ status, json: { error: 'Stored collection rejected', code } })
+      return route.fulfill({ json: { status: 'processing', jobId: 'job_fixture' } })
+    }
+    if (path === '/events/evt_12345678') {
+      stateReads++
+      assert.equal(route.request().headers().authorization, 'Bearer fixture')
+      if (photoCount === null)
+        return route.fulfill({ status: 503, json: { error: 'Event state unavailable' } })
+      return route.fulfill({
+        json: {
+          id: 'evt_12345678',
+          name: 'Rejected collection',
+          passcode: '123456',
+          invite_token: 'a'.repeat(32),
+          expires_at: 1900000000,
+          photo_count: photoCount,
+          status: 'processing',
+        },
+      })
+    }
+    return route.fulfill({ json: { status: 'processing', photoCount: 1, error: null } })
+  })
+  await page.goto('http://127.0.0.1:3100/organizer')
+  await page.getByLabel('Event Name').fill('Rejected collection')
+  await page.getByLabel('Your Email').fill('qa@example.com')
+  await page.getByLabel('Your Name', { exact: true }).fill('QA')
+  await page.getByRole('button', { name: 'Create Event', exact: true }).click()
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'empty.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(0) })
+  await page.getByRole('button', { name: 'Upload & Process' }).click()
+  await page.getByText('Stored collection rejected', { exact: true }).waitFor()
+  await page.waitForFunction(
+    () =>
+      ![...document.querySelectorAll('button')].some(
+        (button) =>
+          button.disabled && /Retry confirmation|Upload & Process/.test(button.textContent),
+      ),
+  )
+  const saved = await page.evaluate(() => sessionStorage.getItem('grabpic:uploaded:evt_12345678'))
+  if (replace) {
+    assert.equal(saved, null, 'Rejected pre-job IDs must be removed from tab storage')
+    assert.equal(
+      await page.locator('input[type=file]').count(),
+      1,
+      'Rejected collection must be replaceable',
+    )
+    await page.reload()
+    await page.getByLabel('Event ID', { exact: true }).fill('evt_12345678')
+    await page.getByLabel('Organizer token', { exact: true }).fill('fixture')
+    await page.getByRole('button', { name: 'Resume event' }).click()
+    await page
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'valid.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture') })
+    await page.getByRole('button', { name: 'Upload & Process' }).click()
+  } else {
+    assert.deepEqual(
+      JSON.parse(saved),
+      ['photo_00000001'],
+      'Ambiguous or accepted collections must keep their checkpoint',
+    )
+    assert.equal(await page.locator('input[type=file]').count(), 0)
+    await page.getByRole('button', { name: 'Retry confirmation' }).click()
+  }
+  await page.waitForFunction(() => document.body.textContent.includes('Processing started'))
+  assert.equal(initiations, replace ? 2 : 1)
+  assert.deepEqual(confirmations, [
+    ['photo_00000001'],
+    [replace ? 'photo_00000002' : 'photo_00000001'],
+  ])
+  assert.equal(stateReads, definitive ? (replace ? 2 : 1) : 0)
 }

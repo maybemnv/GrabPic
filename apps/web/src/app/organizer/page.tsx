@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import {
   createEvent,
+  ApiRequestError,
   getEvent,
   getUploadUrls,
   confirmUpload,
@@ -176,6 +177,25 @@ export default function OrganizerPage() {
 
       setProcessingStatus(confirm.status)
     } catch (err) {
+      if (
+        err instanceof ApiRequestError &&
+        ((err.status === 413 && err.code === 'UPLOAD_TOO_LARGE') ||
+          (err.status === 400 && err.code === 'UPLOAD_NOT_FOUND') ||
+          (err.status === 409 && err.code === 'MAX_PHOTOS_EXCEEDED'))
+      ) {
+        try {
+          const current = await getEvent(event.eventId, event.organizerToken)
+          if (current.photo_count === 0) {
+            setUploadedPhotoIds(null)
+            setPhotos([])
+            setProcessingStatus(null)
+            setUploadProgress('Processing has not started. Choose valid photos and try again.')
+            sessionStorage.removeItem(`grabpic:uploaded:${event.eventId}`)
+          }
+        } catch {
+          // Preserve the original rejection if state lookup or browser storage fails.
+        }
+      }
       setError(err instanceof Error ? err.message : 'Upload failed')
     } finally {
       setUploading(false)
