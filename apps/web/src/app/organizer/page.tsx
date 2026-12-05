@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import {
   createEvent,
+  getEvent,
   getUploadUrls,
   confirmUpload,
   uploadPhoto,
@@ -22,7 +23,10 @@ export default function OrganizerPage() {
   const [eventName, setEventName] = useState('')
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
-  const [event, setEvent] = useState<CreateEventResponse | null>(null)
+  const [event, setEvent] = useState<Pick<
+    CreateEventResponse,
+    'eventId' | 'passcode' | 'organizerToken' | 'shareUrl' | 'expiresAt'
+  > | null>(null)
   const [photos, setPhotos] = useState<File[]>([])
   const [uploadedPhotoIds, setUploadedPhotoIds] = useState<string[] | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -31,14 +35,57 @@ export default function OrganizerPage() {
   const [copied, setCopied] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
-  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [resumeEventId, setResumeEventId] = useState('')
+  const [resumeToken, setResumeToken] = useState('')
+  const [resuming, setResuming] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    return () => {
-      if (pollingRef.current) clearInterval(pollingRef.current)
+    if (!event || processingStatus !== 'processing') return
+    const { eventId, organizerToken } = event
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const status = await getEventStatus(eventId, organizerToken)
+        if (!active) return
+        setProcessingStatus(status.status)
+        if (status.status !== 'processing') return
+      } catch {
+        if (!active) return
+      }
+      timer = setTimeout(poll, 5000)
     }
-  }, [])
+    void poll()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [event, processingStatus])
+
+  async function handleResume(e: React.FormEvent) {
+    e.preventDefault()
+    setError('')
+    setResuming(true)
+    try {
+      const token = resumeToken.trim()
+      const saved = await getEvent(resumeEventId.trim(), token)
+      setEventName(saved.name)
+      setEvent({
+        eventId: saved.id,
+        organizerToken: token,
+        passcode: saved.passcode,
+        shareUrl: new URL(`/e/${saved.invite_token}`, window.location.origin).toString(),
+        expiresAt: saved.expires_at,
+      })
+      setProcessingStatus(saved.photo_count > 0 ? saved.status : null)
+      setResumeToken('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resume event')
+    } finally {
+      setResuming(false)
+    }
+  }
 
   async function handleCreateEvent(e: React.FormEvent) {
     e.preventDefault()
@@ -105,18 +152,6 @@ export default function OrganizerPage() {
       )
 
       setProcessingStatus('processing')
-      pollingRef.current = setInterval(async () => {
-        try {
-          const status = await getEventStatus(event.eventId, event.organizerToken)
-          setProcessingStatus(status.status)
-          if (status.status === 'ready' || status.status === 'failed') {
-            if (pollingRef.current) clearInterval(pollingRef.current)
-            pollingRef.current = null
-          }
-        } catch {
-          /* continue polling */
-        }
-      }, 5000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed')
     } finally {
@@ -191,6 +226,27 @@ export default function OrganizerPage() {
                   Create Event
                 </Button>
               </form>
+              <form onSubmit={handleResume} className="mt-10 space-y-5 border-t border-border pt-8">
+                <h2 className="text-lg font-semibold text-ink">Resume an existing event</h2>
+                <Input
+                  label="Event ID"
+                  value={resumeEventId}
+                  onChange={(e) => setResumeEventId(e.target.value)}
+                  pattern="evt_[a-z0-9]{8}"
+                  required
+                />
+                <Input
+                  label="Organizer token"
+                  type="password"
+                  autoComplete="off"
+                  value={resumeToken}
+                  onChange={(e) => setResumeToken(e.target.value)}
+                  required
+                />
+                <Button type="submit" loading={resuming}>
+                  Resume event
+                </Button>
+              </form>
             </FadeIn>
           ) : (
             <div className="mt-8 space-y-6">
@@ -213,6 +269,10 @@ export default function OrganizerPage() {
                   </div>
 
                   <div className="space-y-3">
+                    <InfoRow
+                      label="Event ID"
+                      value={<span className="font-mono text-sm select-all">{event.eventId}</span>}
+                    />
                     <InfoRow
                       label="Passcode"
                       value={
@@ -252,10 +312,10 @@ export default function OrganizerPage() {
 
                   <div className="mt-4 rounded-input border border-[var(--warning)]/30 bg-[var(--warning-bg)] px-4 py-3">
                     <p className="text-xs font-medium text-[var(--warning)] mb-1">
-                      Save your organizer token
+                      Save your event ID and organizer token
                     </p>
                     <p className="text-xs text-[var(--warning)]/80 mb-2">
-                      This token is shown only once and is required for future management.
+                      Keep both values to resume this event after refreshing or closing the page.
                     </p>
                     <div className="flex items-start gap-2">
                       <code className="text-[11px] text-[var(--warning)] break-all flex-1 select-all">

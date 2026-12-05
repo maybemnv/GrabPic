@@ -7,6 +7,49 @@ async function main() {
   })
   let failures = 0
   const cases = {
+    async resume(page) {
+      let creations = 0
+      let statusReads = 0
+      await page.route('https://api.grabpic.test/**', (route) => {
+        const pathname = new URL(route.request().url()).pathname
+        if (pathname === '/events') creations++
+        if (route.request().headers().authorization !== 'Bearer saved-token')
+          return route.fulfill({ status: 401, json: { error: 'Organizer authorization required' } })
+        if (pathname.endsWith('/status')) {
+          statusReads++
+          return route.fulfill({ json: { status: 'ready', photoCount: 1, faceCount: 2 } })
+        }
+        return route.fulfill({
+          json: {
+            id: 'evt_12345678',
+            name: 'Saved event',
+            passcode: '123456',
+            invite_token: 'a'.repeat(32),
+            expires_at: 1900000000,
+            status: 'processing',
+            photo_count: 1,
+            face_count: 0,
+          },
+        })
+      })
+      await page.goto('http://127.0.0.1:3100/organizer')
+      await page.getByLabel('Event ID', { exact: true }).fill('evt_12345678')
+      await page.getByLabel('Organizer token', { exact: true }).fill('wrong-token')
+      await page.getByRole('button', { name: 'Resume event' }).click()
+      await page.getByText('Organizer authorization required', { exact: true }).waitFor()
+      await page.getByLabel('Organizer token', { exact: true }).fill('saved-token')
+      await page.getByRole('button', { name: 'Resume event' }).click()
+      await page.getByRole('heading', { name: 'Saved event', exact: true }).first().waitFor()
+      await page.getByText('Processing complete', { exact: true }).waitFor()
+      assert.equal(creations, 0)
+      assert.ok(statusReads > 0, 'Resume must restart status polling')
+      assert.equal(new URL(page.url()).search, '', 'Credentials must stay out of URLs')
+      assert.ok(
+        (await page.getByRole('link', { name: 'Open link' }).getAttribute('href')).endsWith(
+          '/e/' + 'a'.repeat(32),
+        ),
+      )
+    },
     confirmationRetry: (page) => confirmationRetry(page, 'network'),
     queueRetry: (page) => confirmationRetry(page, 'queue'),
     async analytics(page) {
