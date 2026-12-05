@@ -144,7 +144,7 @@ app.post('/confirm', async (c) => {
     if (!event) {
       return c.json({ error: 'Event not found', code: 'NOT_FOUND' }, 404)
     }
-    if (event.status !== 'processing' && event.status !== 'failed') {
+    if (event.status !== 'processing' && event.status !== 'failed' && event.status !== 'ready') {
       return c.json({ error: 'Event is no longer accepting uploads', code: 'UPLOADS_CLOSED' }, 409)
     }
     if (!event.hasProcessingJob && event.photoCount + photoIds.length > event.maxPhotos) {
@@ -196,7 +196,14 @@ app.post('/confirm', async (c) => {
           409,
         )
       }
-      return c.json({ status: 'processing', jobId: confirmation.jobId, estimatedTime: 120 }, 202)
+      return c.json(
+        {
+          status: event.status === 'ready' ? 'ready' : 'processing',
+          jobId: confirmation.jobId,
+          estimatedTime: 120,
+        },
+        202,
+      )
     }
 
     try {

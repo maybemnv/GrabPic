@@ -169,10 +169,12 @@ export default function OrganizerPage() {
       setUploadProgress('Confirming upload…')
       const confirm = await confirmUpload(event.eventId, event.organizerToken, photoIds)
       setUploadProgress(
-        `Processing started${confirm.estimatedTime ? ` (est. ${confirm.estimatedTime}s)` : ''}.`,
+        confirm.status === 'ready'
+          ? 'Processing complete.'
+          : `Processing started${confirm.estimatedTime ? ` (est. ${confirm.estimatedTime}s)` : ''}.`,
       )
 
-      setProcessingStatus('processing')
+      setProcessingStatus(confirm.status)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed')
     } finally {

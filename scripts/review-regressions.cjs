@@ -52,6 +52,7 @@ async function main() {
     },
     confirmationRetry: (page) => confirmationRetry(page, 'network'),
     queueRetry: (page) => confirmationRetry(page, 'queue'),
+    completedConfirmation: (page) => confirmationRetry(page, 'completed'),
     confirmationReload: (page) => confirmationRetry(page, 'network', true),
     queueReload: (page) => confirmationRetry(page, 'queue', true),
     async analytics(page) {
@@ -346,10 +347,12 @@ async function confirmationRetry(page, failure, reload = false) {
     if (pathname.endsWith('/confirm')) {
       confirmations.push(route.request().postDataJSON().photoIds)
       if (confirmations.length === 1)
-        return failure === 'network'
+        return failure === 'network' || failure === 'completed'
           ? route.abort('failed')
           : route.fulfill({ status: 502, json: { error: 'Processing service unavailable' } })
-      return route.fulfill({ json: { status: 'processing', jobId: 'job_1' } })
+      return route.fulfill({
+        json: { status: failure === 'completed' ? 'ready' : 'processing', jobId: 'job_1' },
+      })
     }
     if (pathname === '/events/evt_12345678')
       return route.fulfill({
@@ -400,7 +403,9 @@ async function confirmationRetry(page, failure, reload = false) {
       name: reload && failure === 'queue' ? 'Retry processing' : 'Retry confirmation',
     })
     .click()
-  await page.waitForFunction(() => document.body.textContent.includes('Processing started'))
+  if (failure === 'completed')
+    await page.getByText('Processing complete.', { exact: true }).waitFor()
+  else await page.waitForFunction(() => document.body.textContent.includes('Processing started'))
   assert.equal(initiations, 1, 'Confirmation retries must not request new upload URLs')
   assert.equal(puts, 1, 'Confirmation retries must not upload new originals')
   assert.deepEqual(confirmations, [['photo_12345678'], ['photo_12345678']])
