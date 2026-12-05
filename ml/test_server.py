@@ -306,6 +306,58 @@ class ProcessorServerTests(unittest.TestCase):
         self.assertEqual(get_job("job_callback")["status"], "accepted")
         timer.assert_called_once()
 
+    def test_callback_failure_does_not_starve_new_jobs_and_retry_is_delayed(self):
+        from processor import CallbackDeliveryFailed
+        from server import _drain, get_job, process, _wake_event
+
+        def payload(job_id):
+            return {
+                "job_id": job_id, "event_id": "evt_1", "attempt": 1,
+                "photos": [{"photo_id": "photo_1", "r2_key": "events/evt_1/photo_1.jpg"}],
+            }
+
+        with mock.patch("server.kick_worker"):
+            for job_id in ("old", "new"):
+                asyncio.run(process(_Request(payload(job_id))))
+        _wake_event.clear()
+        seen = []
+
+        def run_job(request, **_):
+            seen.append(request["job_id"])
+            if request["job_id"] == "old":
+                raise CallbackDeliveryFailed()
+
+        with mock.patch("server.time.time", return_value=100), mock.patch("server.process_event_job", side_effect=run_job), mock.patch("server.threading.Timer"):
+            _drain()
+            self.assertEqual(seen, ["old", "new"])
+            self.assertEqual(get_job("new")["status"], "complete")
+            self.assertEqual(get_job("old")["status"], "accepted")
+            _drain()
+            self.assertEqual(seen, ["old", "new"], "Backoff survives reopening the database")
+        with mock.patch("server.time.time", return_value=131), mock.patch("server.process_event_job") as retry:
+            _drain()
+            self.assertEqual(retry.call_args.args[0]["job_id"], "old")
+            self.assertEqual(get_job("old")["status"], "complete")
+
+    def test_cancelled_callback_retry_is_not_run(self):
+        from processor import CallbackDeliveryFailed
+        from server import _drain, cancel, get_job, process, _wake_event
+
+        payload = {
+            "job_id": "delayed", "event_id": "evt_1", "attempt": 1,
+            "photos": [{"photo_id": "photo_1", "r2_key": "events/evt_1/photo_1.jpg"}],
+        }
+        with mock.patch("server.kick_worker"):
+            asyncio.run(process(_Request(payload)))
+        _wake_event.clear()
+        with mock.patch("server.process_event_job", side_effect=CallbackDeliveryFailed()), mock.patch("server.threading.Timer"):
+            _drain()
+        asyncio.run(cancel(_Request({"job_id": "delayed"})))
+        with mock.patch("server.process_event_job") as run:
+            _drain()
+            run.assert_not_called()
+        self.assertEqual(get_job("delayed")["status"], "cancelled")
+
     def test_new_job_wakes_worker_as_empty_drain_exits(self):
         from server import _drain, _wake_event, process
 

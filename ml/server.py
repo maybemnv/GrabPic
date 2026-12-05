@@ -44,6 +44,7 @@ def _connect():
     columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
     for name, definition in (
         ("updated_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("next_attempt_at", "INTEGER NOT NULL DEFAULT 0"),
         ("payload_hash", "TEXT"),
         ("retry_hash", "TEXT"),
     ):
@@ -120,9 +121,17 @@ def _drain() -> None:
             _wake_event.clear()
             with _connect() as db:
                 row = db.execute(
-                    "SELECT job_id, payload FROM jobs WHERE status = 'accepted' ORDER BY rowid LIMIT 1"
+                    "SELECT job_id, payload FROM jobs WHERE status = 'accepted' "
+                    "AND next_attempt_at <= ? ORDER BY rowid LIMIT 1", (int(time.time()),)
                 ).fetchone()
                 if not row:
+                    next_retry = db.execute(
+                        "SELECT MIN(next_attempt_at) FROM jobs WHERE status = 'accepted'"
+                    ).fetchone()[0]
+                    if next_retry is not None:
+                        retry = threading.Timer(max(1, next_retry - time.time()), kick_worker)
+                        retry.daemon = True
+                        retry.start()
                     if _wake_event.is_set():
                         continue
                     return
@@ -146,16 +155,11 @@ def _drain() -> None:
                 if current and current[0] in ("cancelled", "cancelling"):
                     status = "cancelled"
                 db.execute(
-                    "UPDATE jobs SET status = ?, updated_at = ? WHERE job_id = ?",
-                    (status, int(time.time()), job_id),
+                    "UPDATE jobs SET status = ?, updated_at = ?, next_attempt_at = ? WHERE job_id = ?",
+                    (status, int(time.time()), int(time.time()) + 30 if status == "accepted" else 0, job_id),
                 )
                 if status == "cancelled":
                     db.execute("UPDATE jobs SET payload = '{}', event_id = '' WHERE job_id = ?", (job_id,))
-            if status == "accepted":
-                retry = threading.Timer(30, kick_worker)
-                retry.daemon = True
-                retry.start()
-                return
     finally:
         _worker_lock.release()
         # A producer can enqueue after the empty SELECT but before lock release.
@@ -264,7 +268,7 @@ async def process(request: Request) -> dict[str, str]:
                     raise HTTPException(status_code=409, detail="conflicting job")
                 db.execute(
                     "UPDATE jobs SET event_id = ?, attempt = ?, payload = ?, status = 'accepted', "
-                    "updated_at = ?, payload_hash = NULL, retry_hash = NULL WHERE job_id = ?",
+                    "updated_at = ?, next_attempt_at = 0, payload_hash = NULL, retry_hash = NULL WHERE job_id = ?",
                     (event_id, attempt, serialized, int(time.time()), job_id),
                 )
         else:
