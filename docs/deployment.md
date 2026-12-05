@@ -352,6 +352,23 @@ plus both consumers), rate limit and cron bindings.
 require the separate deployed smoke tests below. The working preview checkpoint
 above has no active queue delivery or cron.
 
+### Demo organizer recovery
+
+Save the Event ID and organizer token displayed after event creation. After a
+refresh, enter both under **Resume an existing event**. The token stays in memory
+and is sent only in the authorization header.
+
+After every photo uploads successfully, the browser saves the Photo IDs in tab
+storage before confirmation. **Retry confirmation** reuses those IDs after a lost
+response. A resumed event restarts status polling. **Retry processing** retries a
+failed job using the same collection. If browser storage is blocked or the tab is
+closed, saved credentials still restore the event, but unacknowledged local upload
+IDs are unavailable. Keep the tab open until confirmation succeeds.
+
+The demo does not initialize third-party analytics or session replay. Existing
+PostHog environment variables are unused and can be removed from the web host.
+These recovery checks do not verify live inference or matching quality.
+
 ### Phase 5: web app on Cloudflare Pages
 
 Create a Pages project from the GitHub repo with:
@@ -363,7 +380,6 @@ Create a Pages project from the GitHub repo with:
 | Output directory | `apps/web/out` |
 | `NODE_VERSION` | `22` |
 | `NEXT_PUBLIC_API_URL` | `https://api.grabpic.app` (build time; the build fails without it) |
-| `NEXT_PUBLIC_POSTHOG_API_KEY` | optional |
 
 The root `wrangler.toml` is the source of truth for the output directory,
 build variables and Pages Functions compatibility date. Update its public API URL
