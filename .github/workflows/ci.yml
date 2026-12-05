@@ -26,6 +26,8 @@ jobs:
       - run: pnpm build
         env:
           NEXT_PUBLIC_API_URL: https://api.grabpic.test
+          NEXT_PUBLIC_POSTHOG_API_KEY: phc_demo_fixture
+          NEXT_PUBLIC_POSTHOG_HOST: https://analytics.grabpic.test
       - run: test -f apps/web/out/index.html
       - run: pnpm vitest run
       - name: Run browser smoke and review regressions

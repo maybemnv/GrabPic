@@ -95,6 +95,25 @@ describe('queued upload confirmation', () => {
     expect(queueSend).not.toHaveBeenCalled()
   })
 
+  it('acknowledges the same confirmation after processing has completed', async () => {
+    client.query.mockResolvedValueOnce({
+      status: 'ready',
+      photoCount: 1,
+      maxPhotos: 100,
+      hasProcessingJob: true,
+    })
+    client.mutation.mockResolvedValueOnce({
+      jobId: 'job_1',
+      attempt: 1,
+      modalJobId: 'job_1',
+      shouldDispatch: false,
+    })
+    const response = await confirm()
+    expect(response.status).toBe(202)
+    expect((await response.json()).status).toBe('ready')
+    expect(queueSend).not.toHaveBeenCalled()
+  })
+
   it('does not touch R2 or queue for the wrong organizer', async () => {
     client.query.mockRejectedValueOnce(new Error('UNAUTHORIZED'))
     const env = testEnv()

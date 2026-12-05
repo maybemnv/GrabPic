@@ -1,4 +1,17 @@
+import type { OrganizerEventResponse } from '@grabpic/types'
+
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787'
+
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+  ) {
+    super(message)
+    this.name = 'ApiRequestError'
+  }
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
@@ -6,7 +19,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     ...options,
   })
   const data = await res.json()
-  if (!res.ok) throw new Error(data.error || `Request failed: ${res.status}`)
+  if (!res.ok)
+    throw new ApiRequestError(
+      typeof data?.error === 'string' ? data.error : `Request failed: ${res.status}`,
+      res.status,
+      typeof data?.code === 'string' ? data.code : undefined,
+    )
   return data as T
 }
 
@@ -96,7 +114,7 @@ export function createEvent(payload: CreateEventPayload) {
 }
 
 export function getEvent(eventId: string, organizerToken: string) {
-  return request<Record<string, unknown>>(`/events/${eventId}`, {
+  return request<OrganizerEventResponse>(`/events/${eventId}`, {
     headers: organizerHeaders(organizerToken),
   })
 }

@@ -29,6 +29,7 @@ export default function AttendeePage() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const cameraRequestRef = useRef(0)
 
   useEffect(() => {
     if (!inviteToken || eventId) return
@@ -46,6 +47,7 @@ export default function AttendeePage() {
   // Clean up camera on unmount
   useEffect(() => {
     return () => {
+      cameraRequestRef.current += 1
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop())
       }
@@ -69,22 +71,31 @@ export default function AttendeePage() {
   }
 
   function startCamera() {
+    if (!consent) return
+    const request = ++cameraRequestRef.current
+    setError('')
     setCameraActive(true)
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: 'user' } })
       .then((stream) => {
+        if (request !== cameraRequestRef.current) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
         streamRef.current = stream
         if (videoRef.current) {
           videoRef.current.srcObject = stream
         }
       })
       .catch(() => {
+        if (request !== cameraRequestRef.current) return
         setError('Camera access denied. Please allow camera permissions.')
         setCameraActive(false)
       })
   }
 
   function stopCamera() {
+    cameraRequestRef.current += 1
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop())
       streamRef.current = null
@@ -95,7 +106,7 @@ export default function AttendeePage() {
   function captureSelfie() {
     const video = videoRef.current
     const canvas = canvasRef.current
-    if (!video || !canvas) return
+    if (!consent || !video || !canvas || video.videoWidth === 0) return
 
     canvas.width = video.videoWidth
     canvas.height = video.videoHeight
@@ -106,7 +117,7 @@ export default function AttendeePage() {
   }
 
   async function handleMatch() {
-    if (!selfie) return
+    if (!consent || !selfie) return
     setStep('matching')
     setLoading(true)
     setError('')
@@ -213,7 +224,13 @@ export default function AttendeePage() {
                     <input
                       type="checkbox"
                       checked={consent}
-                      onChange={(e) => setConsent(e.target.checked)}
+                      onChange={(e) => {
+                        setConsent(e.target.checked)
+                        if (!e.target.checked) {
+                          stopCamera()
+                          setSelfie(null)
+                        }
+                      }}
                       className="mt-1 w-4 h-4 rounded border-border text-terracotta focus:ring-terracotta"
                     />
                     <span className="text-sm text-muted leading-relaxed">
@@ -256,7 +273,7 @@ export default function AttendeePage() {
                           <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-white/40 rounded-br" />
                         </div>
                       </div>
-                      <Button onClick={captureSelfie} className="w-full">
+                      <Button onClick={captureSelfie} disabled={!consent} className="w-full">
                         Capture Selfie
                       </Button>
                     </div>

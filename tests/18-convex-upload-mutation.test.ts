@@ -89,6 +89,26 @@ describe('Convex upload confirmation mutation', () => {
     expect(state.jobs).toHaveLength(1)
   })
 
+  it('replays completed confirmation without accepting a different collection', async () => {
+    const t = convexTest(schema, modules)
+    await t.mutation(api.events.create, createEventArgs())
+    await t.mutation(api.uploads.confirm, confirmArgs())
+    await t.run(async (ctx) => {
+      const event = (await ctx.db.query('events').first())!
+      const job = (await ctx.db.query('processingJobs').first())!
+      await ctx.db.patch(event._id, { status: 'ready' })
+      await ctx.db.patch(job._id, { status: 'complete', modalJobId: 'job_1' })
+    })
+    await expect(t.mutation(api.uploads.confirm, confirmArgs())).resolves.toMatchObject({
+      jobId: 'job_1',
+      shouldDispatch: false,
+    })
+    await expect(t.mutation(api.uploads.confirm, confirmArgs(['photo_22222222']))).rejects.toThrow(
+      'UPLOADS_CLOSED',
+    )
+    expect(await t.run((ctx) => ctx.db.query('photos').collect())).toHaveLength(1)
+  })
+
   it('rejects the wrong organizer credential without writing state', async () => {
     const t = convexTest(schema, modules)
     await t.mutation(api.events.create, createEventArgs())
