@@ -142,6 +142,37 @@ describe('processing queue consumer', () => {
     )
   })
 
+  it('continues replaying later jobs after one queue send fails', async () => {
+    const second = { ...body, job_id: 'job_2' }
+    client.mutation.mockResolvedValueOnce([body, second])
+    client.query.mockResolvedValueOnce([])
+    const { env } = setup()
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('queue unavailable'))
+      .mockResolvedValueOnce(undefined)
+    const pending: Promise<unknown>[] = []
+    await worker.scheduled!(
+      { cron: '0 * * * *' } as ScheduledController,
+      { ...env, PROCESSING_QUEUE: { send } } as unknown as Env,
+      {
+        waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+      } as unknown as ExecutionContext,
+    )
+    await Promise.all(pending)
+    expect(send).toHaveBeenNthCalledWith(1, body)
+    expect(send).toHaveBeenNthCalledWith(2, second)
+    expect(client.mutation).toHaveBeenCalledWith(
+      api.processing.markAccepted,
+      expect.objectContaining({ jobPublicId: 'job_2' }),
+    )
+    expect(client.mutation).not.toHaveBeenCalledWith(
+      api.processing.markAccepted,
+      expect.objectContaining({ jobPublicId: 'job_1' }),
+    )
+    expect(client.query).toHaveBeenCalledWith(api.deletion.listCandidates, expect.anything())
+  })
+
   it('leaves a failed replay send eligible and still runs deletion cleanup', async () => {
     client.mutation.mockResolvedValueOnce([body])
     client.query.mockResolvedValueOnce([])
