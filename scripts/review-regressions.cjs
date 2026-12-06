@@ -7,6 +7,58 @@ async function main() {
   })
   let failures = 0
   const cases = {
+    async pendingOrganizerForms(page) {
+      let captureCreate
+      let captureResume
+      const creation = new Promise((resolve) => {
+        captureCreate = resolve
+      })
+      const resumption = new Promise((resolve) => {
+        captureResume = resolve
+      })
+      await page.route('https://api.grabpic.test/**', (route) => {
+        if (new URL(route.request().url()).pathname === '/events') captureCreate(route)
+        else captureResume(route)
+      })
+      await page.goto('http://127.0.0.1:3100/organizer')
+      await page.getByLabel('Event Name', { exact: true }).fill('Submitted name')
+      await page.getByLabel('Your Email', { exact: true }).fill('organizer@example.test')
+      await page.getByLabel('Your Name', { exact: true }).fill('Organizer')
+      await page.getByRole('button', { name: 'Create Event', exact: true }).click()
+      const createRoute = await creation
+      await page.getByLabel('Event Name', { exact: true }).fill('Edited name')
+      await page.getByLabel('Event ID', { exact: true }).fill('evt_12345678')
+      await page.getByLabel('Organizer token', { exact: true }).fill('fixture')
+      await page.getByRole('button', { name: 'Resume event', exact: true }).click()
+      const resumeRoute = await resumption
+      assert.equal(
+        await page.getByRole('button', { name: 'Create Event', exact: true }).isDisabled(),
+        true,
+      )
+      assert.equal(
+        await page.getByRole('button', { name: 'Resume event', exact: true }).isDisabled(),
+        true,
+      )
+      await resumeRoute.fulfill({
+        status: 401,
+        json: { error: 'Organizer authorization required' },
+      })
+      await page.getByText('Organizer authorization required', { exact: true }).waitFor()
+      assert.equal(
+        await page.getByRole('button', { name: 'Create Event', exact: true }).isDisabled(),
+        true,
+      )
+      await createRoute.fulfill({
+        json: {
+          eventId: 'evt_12345678',
+          passcode: '123456',
+          organizerToken: 'fixture',
+          shareUrl: 'http://localhost/e/fixture',
+          expiresAt: 1900000000,
+        },
+      })
+      await page.getByRole('heading', { level: 1, name: 'Edited name', exact: true }).waitFor()
+    },
     async resume(page) {
       let creations = 0
       let statusReads = 0
