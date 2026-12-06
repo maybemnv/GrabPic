@@ -10,10 +10,9 @@ import { createLogger, sanitizeRequestPath } from './lib/logger'
 import { createSentryReporter } from './lib/sentry'
 import { cleanupExpiredEvents, cleanupOrphanedPhotos } from './lib/event-cleanup'
 import { createConvexClient } from './lib/convex'
-import { requestProcessingAcceptance, requestProcessingCancellation } from './lib/processor'
-import type { ProcessingRequest } from './lib/processor'
-
-type ProcessingDispatch = Pick<ProcessingRequest, 'job_id' | 'event_id' | 'attempt'>
+import { requestProcessingCancellation } from './lib/processor'
+import { deliverProcessing, replayUndelivered } from './lib/processing-dispatch'
+import type { ProcessingDispatch } from './lib/processing-dispatch'
 
 export interface Env {
   PHOTOS: R2Bucket
@@ -128,30 +127,7 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (controller, env, 
     (async () => {
       try {
         const client = createConvexClient(env)
-        try {
-          const now = Math.floor(Date.now() / 1000)
-          const jobs = await client.mutation(api.processing.listUndelivered, {
-            serviceSecret: env.CONVEX_SERVICE_SECRET,
-            now,
-          })
-          for (const job of jobs) {
-            try {
-              await env.PROCESSING_QUEUE.send(job)
-              await client.mutation(api.processing.markAccepted, {
-                serviceSecret: env.CONVEX_SERVICE_SECRET,
-                eventPublicId: job.event_id,
-                jobPublicId: job.job_id,
-                attempt: job.attempt,
-                modalJobId: job.job_id,
-                now,
-              })
-            } catch {
-              sentry.captureMessage('Processing dispatch replay failed', { job_id: job.job_id })
-            }
-          }
-        } catch {
-          sentry.captureMessage('Processing dispatch reconciliation failed')
-        }
+        await replayUndelivered(env, client, sentry)
         await cleanupExpiredEvents({
           client,
           serviceSecret: env.CONVEX_SERVICE_SECRET,
@@ -188,56 +164,8 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (controller, env, 
   )
 }
 
-const DEAD_LETTER_QUEUE = 'grabpic-processing-dead'
-
-const queue: ExportedHandlerQueueHandler<Env, ProcessingDispatch> = async (batch, env, ctx) => {
-  const convex = createConvexClient(env)
-  if (batch.queue === DEAD_LETTER_QUEUE) {
-    // A timed-out HTTP request may already be durable at the processor; replay is safe, failure is not.
-    const sentry = createSentryReporter(env.SENTRY_DSN, (promise) => ctx.waitUntil(promise))
-    sentry.captureMessage('Processing delivery exhausted; durable reconciliation will replay')
-    for (const message of batch.messages) message.ack()
-    return
-  }
-  for (const message of batch.messages) {
-    const request = message.body
-    try {
-      const state = await convex.query(api.processing.getDispatchState, {
-        serviceSecret: env.CONVEX_SERVICE_SECRET,
-        eventPublicId: request.event_id,
-        jobPublicId: request.job_id,
-        attempt: request.attempt,
-      })
-      if (state.state === 'gone') {
-        message.ack()
-        continue
-      }
-      if (state.state === 'pending') {
-        message.retry({ delaySeconds: 10 })
-        continue
-      }
-      const acceptedId = await requestProcessingAcceptance(
-        env.PROCESSOR_WEBHOOK_URL,
-        env.PROCESSOR_TOKEN,
-        { ...request, photos: state.photos },
-      )
-      if (acceptedId !== request.job_id) throw new Error('Processor returned a different job ID')
-      await convex.mutation(api.processing.markDelivered, {
-        serviceSecret: env.CONVEX_SERVICE_SECRET,
-        eventPublicId: request.event_id,
-        jobPublicId: request.job_id,
-        attempt: request.attempt,
-        now: Math.floor(Date.now() / 1000),
-      })
-      message.ack()
-    } catch {
-      message.retry({ delaySeconds: 30 })
-    }
-  }
-}
-
 export default {
   fetch: app.fetch,
   scheduled,
-  queue,
+  queue: deliverProcessing,
 }
