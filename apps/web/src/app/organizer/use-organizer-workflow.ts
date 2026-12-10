@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   createEvent,
   ApiRequestError,
@@ -16,14 +16,14 @@ import {
 type OrganizerEvent = Pick<
   CreateEventResponse,
   'eventId' | 'passcode' | 'organizerToken' | 'shareUrl' | 'expiresAt'
->
+> & { name: string }
 
 export function useOrganizerWorkflow() {
   const [event, setEvent] = useState<OrganizerEvent | null>(null)
   const [photos, setPhotos] = useState<File[]>([])
   const [uploadedPhotoIds, setUploadedPhotoIds] = useState<string[] | null>(null)
-  const [creating, setCreating] = useState(false)
-  const [resuming, setResuming] = useState(false)
+  const openingRef = useRef(false)
+  const [opening, setOpening] = useState<'creating' | 'resuming' | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState('')
   const [processingStatus, setProcessingStatus] = useState<string | null>(null)
@@ -54,8 +54,10 @@ export function useOrganizerWorkflow() {
   }, [event, processingStatus])
 
   async function resume(eventId: string, organizerToken: string) {
+    if (openingRef.current) return false
+    openingRef.current = true
     setError('')
-    setResuming(true)
+    setOpening('resuming')
     try {
       const token = organizerToken.trim()
       const saved = await getEvent(eventId.trim(), token)
@@ -75,6 +77,7 @@ export function useOrganizerWorkflow() {
           : null,
       )
       setEvent({
+        name: saved.name,
         eventId: saved.id,
         organizerToken: token,
         passcode: saved.passcode,
@@ -82,25 +85,30 @@ export function useOrganizerWorkflow() {
         expiresAt: saved.expires_at,
       })
       setProcessingStatus(saved.photo_count > 0 ? saved.status : null)
-      return saved.name
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to resume event')
-      return null
+      return false
     } finally {
-      setResuming(false)
+      openingRef.current = false
+      setOpening(null)
     }
   }
 
   async function create(payload: CreateEventPayload) {
+    if (openingRef.current) return
+    openingRef.current = true
+    const name = payload.name
     setError('')
-    setCreating(true)
+    setOpening('creating')
     try {
       const data = await createEvent(payload)
-      setEvent(data)
+      setEvent({ ...data, name })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create event')
     } finally {
-      setCreating(false)
+      openingRef.current = false
+      setOpening(null)
     }
   }
 
@@ -185,8 +193,8 @@ export function useOrganizerWorkflow() {
   return {
     event,
     photos,
-    creating,
-    resuming,
+    creating: opening === 'creating',
+    resuming: opening === 'resuming',
     uploading,
     error,
     uploadProgress,

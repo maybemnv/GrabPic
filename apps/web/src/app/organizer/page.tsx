@@ -42,11 +42,7 @@ export default function OrganizerPage() {
 
   async function handleResume(e: React.FormEvent) {
     e.preventDefault()
-    const savedName = await resume(resumeEventId, resumeToken)
-    if (savedName !== null) {
-      setEventName(savedName)
-      setResumeToken('')
-    }
+    if (await resume(resumeEventId, resumeToken)) setResumeToken('')
   }
 
   function handleCreateEvent(e: React.FormEvent) {
@@ -77,7 +73,7 @@ export default function OrganizerPage() {
               Organizer Workspace
             </p>
             <h1 className="font-display text-3xl sm:text-4xl text-ink tracking-tight">
-              {event ? eventName : 'Create an event'}
+              {event ? event.name : 'Create an event'}
             </h1>
             <p className="mt-2 text-sm text-muted">
               {event
@@ -117,7 +113,7 @@ export default function OrganizerPage() {
                   onChange={(e) => setName(e.target.value)}
                   required
                 />
-                <Button type="submit" showArrow loading={creating}>
+                <Button type="submit" showArrow loading={creating} disabled={creating || resuming}>
                   Create Event
                 </Button>
               </form>
@@ -138,7 +134,7 @@ export default function OrganizerPage() {
                   onChange={(e) => setResumeToken(e.target.value)}
                   required
                 />
-                <Button type="submit" loading={resuming}>
+                <Button type="submit" loading={resuming} disabled={creating || resuming}>
                   Resume event
                 </Button>
               </form>
@@ -149,7 +145,7 @@ export default function OrganizerPage() {
               <FadeIn>
                 <div className="rounded-card border border-border bg-ivory p-6">
                   <div className="flex items-start justify-between mb-4">
-                    <h2 className="text-lg font-semibold text-ink">{eventName}</h2>
+                    <h2 className="text-lg font-semibold text-ink">{event.name}</h2>
                     {status && <StatusBadge status={status} />}
                   </div>
 
