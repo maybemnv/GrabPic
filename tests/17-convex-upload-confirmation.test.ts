@@ -84,6 +84,21 @@ describe('queued upload confirmation', () => {
     expect(client.mutation.mock.calls[1][1]).toMatchObject({ jobPublicId: 'job_1' })
   })
 
+  it('preserves an ambiguous queued send when acceptance persistence fails', async () => {
+    client.mutation
+      .mockResolvedValueOnce({ jobId: 'job_1', attempt: 1, shouldDispatch: true })
+      .mockRejectedValueOnce(new Error('database unavailable'))
+    const response = await confirm()
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({
+      error: 'Internal server error',
+      code: 'INTERNAL_ERROR',
+    })
+    expect(queueSend).toHaveBeenCalledOnce()
+    expect(client.mutation).toHaveBeenCalledTimes(2)
+    expect(client.mutation.mock.calls[1][1]).toMatchObject({ modalJobId: 'job_1' })
+  })
+
   it('does not enqueue a duplicate accepted confirmation', async () => {
     client.mutation.mockResolvedValueOnce({
       jobId: 'job_1',

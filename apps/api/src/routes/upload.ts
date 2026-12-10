@@ -6,6 +6,7 @@ import { createConvexClient, hasConvexError } from '../lib/convex'
 import { hashOrganizerAuthorization } from '../lib/organizer-auth'
 import { globalRateLimitKey } from '../lib/rate-limit'
 import { createSignedR2Url } from '../lib/r2'
+import { submitProcessing } from '../lib/processing-dispatch'
 import { isValidUploadedSize, MAX_UPLOAD_BYTES, photoObjectKey } from '../lib/upload'
 
 const app = new Hono<AppContext>()
@@ -206,44 +207,17 @@ app.post('/confirm', async (c) => {
       )
     }
 
-    try {
-      await c.env.PROCESSING_QUEUE.send({
-        job_id: confirmation.jobId,
-        event_id: eventId,
-        attempt: confirmation.attempt,
-      })
-    } catch (dispatchError) {
-      await convex.mutation(api.processing.markDispatchFailed, {
-        serviceSecret: c.env.CONVEX_SERVICE_SECRET,
-        eventPublicId: eventId,
-        jobPublicId: confirmation.jobId,
-        attempt: confirmation.attempt,
-        sanitizedError: 'Processing queue did not accept the request',
-        now: Math.floor(Date.now() / 1000),
-      })
-      sentry.captureException(dispatchError, {
-        route: 'processingQueue',
-        eventId,
-        jobId: confirmation.jobId,
-      })
+    const dispatched = await submitProcessing(
+      c.env,
+      convex,
+      { job_id: confirmation.jobId, event_id: eventId, attempt: confirmation.attempt },
+      sentry,
+    )
+    if (!dispatched) {
       return c.json(
         { error: 'Processing service unavailable', code: 'PROCESSING_TRIGGER_FAILED' },
         502,
       )
-    }
-
-    try {
-      await convex.mutation(api.processing.markAccepted, {
-        serviceSecret: c.env.CONVEX_SERVICE_SECRET,
-        eventPublicId: eventId,
-        jobPublicId: confirmation.jobId,
-        attempt: confirmation.attempt,
-        modalJobId: confirmation.jobId,
-        now: Math.floor(Date.now() / 1000),
-      })
-    } catch (acceptError) {
-      // Queue delivery checks the Convex job state; a deleting event is never dispatched.
-      throw acceptError
     }
 
     log.info('upload: confirmed', { eventId, photoCount: photoIds.length })
