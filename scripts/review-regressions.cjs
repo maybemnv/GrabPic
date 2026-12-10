@@ -7,19 +7,14 @@ async function main() {
   })
   let failures = 0
   const cases = {
-    async pendingOrganizerForms(page) {
+    pendingOrganizerForms: (page) => pendingOrganizerAction(page, 'create'),
+    pendingOrganizerResume: (page) => pendingOrganizerAction(page, 'resume'),
+    async createdEventName(page) {
       let captureCreate
-      let captureResume
       const creation = new Promise((resolve) => {
         captureCreate = resolve
       })
-      const resumption = new Promise((resolve) => {
-        captureResume = resolve
-      })
-      await page.route('https://api.grabpic.test/**', (route) => {
-        if (new URL(route.request().url()).pathname === '/events') captureCreate(route)
-        else captureResume(route)
-      })
+      await page.route('https://api.grabpic.test/events', captureCreate)
       await page.goto('http://127.0.0.1:3100/organizer')
       await page.getByLabel('Event Name', { exact: true }).fill('Submitted name')
       await page.getByLabel('Your Email', { exact: true }).fill('organizer@example.test')
@@ -27,27 +22,7 @@ async function main() {
       await page.getByRole('button', { name: 'Create Event', exact: true }).click()
       const createRoute = await creation
       await page.getByLabel('Event Name', { exact: true }).fill('Edited name')
-      await page.getByLabel('Event ID', { exact: true }).fill('evt_12345678')
-      await page.getByLabel('Organizer token', { exact: true }).fill('fixture')
-      await page.getByRole('button', { name: 'Resume event', exact: true }).click()
-      const resumeRoute = await resumption
-      assert.equal(
-        await page.getByRole('button', { name: 'Create Event', exact: true }).isDisabled(),
-        true,
-      )
-      assert.equal(
-        await page.getByRole('button', { name: 'Resume event', exact: true }).isDisabled(),
-        true,
-      )
-      await resumeRoute.fulfill({
-        status: 401,
-        json: { error: 'Organizer authorization required' },
-      })
-      await page.getByText('Organizer authorization required', { exact: true }).waitFor()
-      assert.equal(
-        await page.getByRole('button', { name: 'Create Event', exact: true }).isDisabled(),
-        true,
-      )
+      assert.equal(createRoute.request().postDataJSON().name, 'Submitted name')
       await createRoute.fulfill({
         json: {
           eventId: 'evt_12345678',
@@ -57,7 +32,12 @@ async function main() {
           expiresAt: 1900000000,
         },
       })
-      await page.getByRole('heading', { level: 1, name: 'Edited name', exact: true }).waitFor()
+      await page.getByText('Save your event ID and organizer token', { exact: true }).waitFor()
+      assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Submitted name')
+      assert.equal(
+        await page.getByRole('heading', { level: 2, name: 'Submitted name', exact: true }).count(),
+        1,
+      )
     },
     async resume(page) {
       let creations = 0
@@ -366,6 +346,87 @@ main().catch((e) => {
   console.error(e.message)
   process.exitCode = 1
 })
+
+async function pendingOrganizerAction(page, first) {
+  let capturePending
+  const pending = new Promise((resolve) => {
+    capturePending = resolve
+  })
+  let rejected = false
+  await page.addInitScript(() => {
+    window.organizerRequests = []
+    const fetcher = window.fetch.bind(window)
+    window.fetch = (input, options) => {
+      const url = new URL(typeof input === 'string' ? input : input.url)
+      if (url.origin === 'https://api.grabpic.test') window.organizerRequests.push(url.pathname)
+      return fetcher(input, options)
+    }
+  })
+  await page.route('https://api.grabpic.test/**', (route) => {
+    if (!rejected) return capturePending(route)
+    if (new URL(route.request().url()).pathname === '/events')
+      return route.fulfill({
+        json: {
+          eventId: 'evt_12345678',
+          passcode: '123456',
+          organizerToken: 'fixture',
+          shareUrl: 'http://localhost/e/fixture',
+          expiresAt: 1900000000,
+        },
+      })
+    return route.fulfill({
+      json: {
+        id: 'evt_12345678',
+        name: 'Resumed event',
+        passcode: '123456',
+        invite_token: 'a'.repeat(32),
+        expires_at: 1900000000,
+        status: 'processing',
+        photo_count: 0,
+        face_count: 0,
+      },
+    })
+  })
+  await page.goto('http://127.0.0.1:3100/organizer')
+  await page.getByLabel('Event Name', { exact: true }).fill('Submitted name')
+  await page.getByLabel('Your Email', { exact: true }).fill('organizer@example.test')
+  await page.getByLabel('Your Name', { exact: true }).fill('Organizer')
+  await page.getByLabel('Event ID', { exact: true }).fill('evt_12345678')
+  await page.getByLabel('Organizer token', { exact: true }).fill('fixture')
+  const requests = await page.evaluate((first) => {
+    const forms = document.querySelectorAll('form')
+    forms[first === 'create' ? 0 : 1].requestSubmit()
+    forms[first === 'create' ? 1 : 0].requestSubmit()
+    return window.organizerRequests
+  }, first)
+  assert.deepEqual(
+    requests,
+    [first === 'create' ? '/events' : '/events/evt_12345678'],
+    'Only the first organizer command may send a request',
+  )
+  const route = await pending
+  const createButton = page.getByRole('button', { name: 'Create Event', exact: true })
+  const resumeButton = page.getByRole('button', { name: 'Resume event', exact: true })
+  assert.equal(await createButton.isDisabled(), true)
+  assert.equal(await resumeButton.isDisabled(), true)
+  rejected = true
+  await route.fulfill({ status: 500, json: { error: 'Fixture operation failed' } })
+  await page.getByText('Fixture operation failed', { exact: true }).waitFor()
+  assert.equal(await createButton.isEnabled(), true)
+  assert.equal(await resumeButton.isEnabled(), true)
+  await (first === 'create' ? resumeButton : createButton).click()
+  await page
+    .getByRole('heading', {
+      level: 1,
+      name: first === 'create' ? 'Resumed event' : 'Submitted name',
+      exact: true,
+    })
+    .waitFor()
+  assert.deepEqual(
+    await page.evaluate(() => window.organizerRequests),
+    first === 'create' ? ['/events', '/events/evt_12345678'] : ['/events/evt_12345678', '/events'],
+  )
+}
 
 async function confirmationRetry(page, failure, reload = false) {
   let initiations = 0
