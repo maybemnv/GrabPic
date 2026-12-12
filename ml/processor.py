@@ -231,12 +231,17 @@ def embed_faces(image, detector, resnet, device, one_face: bool = False):
     ]
 
 
-def image_from_data_url(data_url: str):
-    from PIL import Image
+def open_rgb_image(data: bytes):
+    from PIL import Image, ImageOps
 
+    with Image.open(BytesIO(data)) as image:
+        return ImageOps.exif_transpose(image).convert("RGB")
+
+
+def image_from_data_url(data_url: str):
     try:
         _, encoded = data_url.split(",", 1)
-        image = Image.open(BytesIO(base64.b64decode(encoded, validate=True))).convert("RGB")
+        image = open_rgb_image(base64.b64decode(encoded, validate=True))
         # Phone selfies are 12 MP; MTCNN's pyramid on that is far too slow for the
         # 1/8 OCPU VM, and the face is only resized to 160px for FaceNet anyway.
         image.thumbnail((SELFIE_MAX_SIDE, SELFIE_MAX_SIDE))
@@ -273,10 +278,8 @@ def process_event_job(payload: Dict[str, Any], cancelled=lambda: False) -> Dict[
             source = store.get_object(
                 Bucket=os.environ["R2_BUCKET"], Key=photo["r2_key"]
             )["Body"].read()
-            from PIL import Image
-
             try:
-                image = Image.open(BytesIO(source)).convert("RGB")
+                image = open_rgb_image(source)
             except Exception:
                 # One undecodable original must not fail (and endlessly retry) a
                 # 1000-photo event. Storage and detection errors still fail the job.

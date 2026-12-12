@@ -8,6 +8,8 @@ sys.path.insert(0, "ml")
 from processor import (
     build_callback_payloads,
     embed_faces,
+    image_from_data_url,
+    process_event_job,
     load_models,
     normalize_embedding,
     parse_processing_request,
@@ -17,6 +19,32 @@ from processor import (
 
 
 class ProcessorContractTests(unittest.TestCase):
+    def test_rotated_camera_image_uses_display_dimensions(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+
+        original = Image.new("RGB", (12, 8), "red")
+        exif = original.getexif()
+        exif[274] = 6
+        data = BytesIO()
+        original.save(data, format="JPEG", exif=exif)
+        encoded = base64.b64encode(data.getvalue()).decode()
+        self.assertEqual(image_from_data_url(f"data:image/jpeg;base64,{encoded}").size, (8, 12))
+
+        store = mock.Mock()
+        store.get_object.return_value = {"Body": BytesIO(data.getvalue())}
+        payload = {"job_id": "job_1", "event_id": "evt_1", "attempt": 1,
+                   "photos": [{"photo_id": "photo_1", "r2_key": "events/evt_1/photo_1.jpg"}]}
+        with mock.patch.dict("os.environ", {"R2_BUCKET": "test"}), \
+                mock.patch("processor.object_store", return_value=store), \
+                mock.patch("processor.load_models", return_value=(None, None, None)), \
+                mock.patch("processor.send_callback"), \
+                mock.patch("processor.embed_faces", return_value=[]) as embed:
+            process_event_job(payload)
+        self.assertEqual(embed.call_args.args[0].size, (8, 12))
+        self.assertEqual(Image.open(BytesIO(store.put_object.call_args.kwargs["Body"])).size, (8, 12))
+
     def test_processing_payload_requires_stable_r2_references(self):
         job_id, event_id, attempt, photos = parse_processing_request(
             {
