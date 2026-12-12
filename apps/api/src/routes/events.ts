@@ -81,7 +81,7 @@ app.post('/', async (c) => {
       })
     })
 
-    log.info('event: created', { eventId, name, organizerEmail })
+    log.info('event: created', { eventId })
 
     return c.json(
       {
@@ -171,6 +171,7 @@ app.get('/:eventId', async (c) => {
       expires_at: event.expiresAt,
       status: event.status,
       photo_count: event.photoCount,
+      retry_photo_ids: event.retryPhotoIds,
       face_count: event.faceCount,
       organizer_email: event.organizerEmail,
       organizer_name: event.organizerName,
@@ -253,7 +254,6 @@ app.delete('/:eventId', async (c) => {
     }
 
     log.info('event: deleted', { eventId, photosDeleted: result.photosDeleted })
-    sentry.captureMessage('Event deleted', { eventId, photosDeleted: result.photosDeleted })
     return c.json({
       deleted: true,
       photosDeleted: result.photosDeleted,

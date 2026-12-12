@@ -82,6 +82,36 @@ async function main() {
         ),
       )
     },
+    async retryFailedEventInFreshBrowser(page) {
+      let confirmation
+      await page.route('https://api.grabpic.test/**', (route) => {
+        const pathname = new URL(route.request().url()).pathname
+        assert.equal(route.request().headers().authorization, 'Bearer saved-token')
+        if (pathname.endsWith('/upload/confirm')) {
+          confirmation = route.request().postDataJSON()
+          return route.fulfill({ json: { status: 'ready' } })
+        }
+        return route.fulfill({
+          json: {
+            id: 'evt_12345678',
+            name: 'Failed event',
+            passcode: '123456',
+            invite_token: 'a'.repeat(32),
+            expires_at: 1900000000,
+            status: 'failed',
+            photo_count: 1,
+            retry_photo_ids: ['photo_12345678'],
+          },
+        })
+      })
+      await page.goto('http://127.0.0.1:3100/organizer')
+      await page.getByLabel('Event ID', { exact: true }).fill('evt_12345678')
+      await page.getByLabel('Organizer token', { exact: true }).fill('saved-token')
+      await page.getByRole('button', { name: 'Resume event' }).click()
+      await page.getByRole('button', { name: 'Retry processing' }).click()
+      await page.getByText('Processing complete', { exact: true }).waitFor()
+      assert.deepEqual(confirmation, { photoIds: ['photo_12345678'] })
+    },
     rejectedStoredUpload: (page) => rejectedConfirmation(page, 413, 'UPLOAD_TOO_LARGE', 0),
     missingStoredUpload: (page) => rejectedConfirmation(page, 400, 'UPLOAD_NOT_FOUND', 0),
     excessiveCollection: (page) => rejectedConfirmation(page, 409, 'MAX_PHOTOS_EXCEEDED', 0),
@@ -236,6 +266,7 @@ async function main() {
       assert.equal(await page.locator('video').count(), 0)
     },
     async lightbox(page) {
+      await page.clock.install()
       await page.addInitScript(() => {
         window.dialogCalls = { open: 0, close: 0 }
         for (const [method, key] of [
@@ -254,6 +285,7 @@ async function main() {
           json: route.request().url().endsWith('/match')
             ? {
                 totalMatches: 3,
+                assetTtlSeconds: 300,
                 matches: [1, 2, 3].map((i) => ({
                   photoId: `${i}`,
                   thumbnailUrl: '/favicon.ico',
@@ -292,6 +324,11 @@ async function main() {
           'Navigation must not close and reopen dialog',
         )
       }
+      await page.clock.fastForward(301_000)
+      await page.getByText('Photo links expired', { exact: true }).waitFor()
+      assert.equal(await dialog.count(), 0)
+      await page.getByRole('button', { name: 'Reopen gallery' }).click()
+      assert.equal(await page.getByRole('checkbox').isChecked(), false)
     },
     async status(page) {
       await page.route('https://api.grabpic.test/**', (route) => {
