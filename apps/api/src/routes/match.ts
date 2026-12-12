@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { api } from '../../convex/_generated/api'
 import type { AppContext } from '../index'
@@ -8,6 +9,9 @@ import { globalRateLimitKey } from '../lib/rate-limit'
 import { createSignedR2Url } from '../lib/r2'
 
 const app = new Hono<AppContext>()
+
+const SIGNED_ASSET_TTL_SECONDS = 300
+const MAX_SELFIE_DATA_LENGTH = 15 * 1024 * 1024
 
 const matchSchema = z
   .object({
@@ -19,33 +23,38 @@ const matchSchema = z
       .string()
       .regex(/^[a-f0-9]{32}$/)
       .optional(),
-    selfieData: z
-      .string()
-      .min(32)
-      .max(15 * 1024 * 1024)
-      .startsWith('data:image/'),
+    selfieData: z.string().min(32).max(MAX_SELFIE_DATA_LENGTH).startsWith('data:image/'),
   })
   .refine((value) => value.passcode || value.inviteToken, {
     message: 'passcode or inviteToken is required',
   })
 
-app.post('/', async (c) => {
-  const eventId = c.req.param('eventId')
-  const log = c.get('logger')
-  const sentry = c.get('sentry')
-  const clientId = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
-  const startTime = Date.now()
-
-  if (!eventId) {
-    return c.json({ error: 'Event ID required', code: 'VALIDATION_ERROR' }, 400)
-  }
-
-  try {
+app.post(
+  '/',
+  async (c, next) => {
+    const clientId =
+      c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
     const limit = await c.env.RATE_LIMITER.limit({ key: globalRateLimitKey('match', clientId) })
     if (!limit.success) {
       return c.json({ error: 'Too many match requests', code: 'RATE_LIMITED' }, 429)
     }
+    await next()
+  },
+  bodyLimit({
+    maxSize: MAX_SELFIE_DATA_LENGTH + 1024,
+    onError: (c) =>
+      c.json({ error: 'Selfie request is too large', code: 'PAYLOAD_TOO_LARGE' }, 413),
+  }),
+)
 
+app.post('/', async (c) => {
+  const eventId = c.req.param('eventId')
+  const log = c.get('logger')
+  const sentry = c.get('sentry')
+  const startTime = Date.now()
+  if (!eventId) return c.json({ error: 'Event ID required', code: 'VALIDATION_ERROR' }, 400)
+
+  try {
     const parsed = matchSchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) {
       return c.json({ error: parsed.error.message, code: 'VALIDATION_ERROR' }, 400)
@@ -90,8 +99,8 @@ app.post('/', async (c) => {
     const matches = await Promise.all(
       search.matches.map(async (match) => {
         const [url, thumbnailUrl] = await Promise.all([
-          createSignedR2Url(c.env, match.originalKey, 'GET', 300),
-          createSignedR2Url(c.env, match.thumbnail800Key, 'GET', 300),
+          createSignedR2Url(c.env, match.originalKey, 'GET', SIGNED_ASSET_TTL_SECONDS),
+          createSignedR2Url(c.env, match.thumbnail800Key, 'GET', SIGNED_ASSET_TTL_SECONDS),
         ])
 
         return {
@@ -117,6 +126,7 @@ app.post('/', async (c) => {
 
     return c.json({
       matches,
+      assetTtlSeconds: SIGNED_ASSET_TTL_SECONDS,
       totalMatches: matchedCount,
       processingTime,
     })

@@ -96,6 +96,7 @@ export interface MatchResponse {
       isMatch: boolean
     }>
   }>
+  assetTtlSeconds?: number
   totalMatches: number
   processingTime: number
 }

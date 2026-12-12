@@ -96,10 +96,20 @@ describe('Convex match route', () => {
     expect(client.action.mock.calls[0][1]).not.toHaveProperty('clientId')
     expect(client.action.mock.calls[0][1].embedding).toHaveLength(512)
     expect(await response.json()).toMatchObject({
+      assetTtlSeconds: 300,
       totalMatches: 1,
       matches: [{ photoId: 'photo_11111111', similarity: 0.9 }],
     })
     expect(createSignedR2UrlMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects an oversized request before authorizing or invoking the processor', async () => {
+    const request = matchRequest()
+    request.headers.set('Content-Length', String(16 * 1024 * 1024))
+    const response = await app.fetch(request, testEnv())
+    expect(response.status).toBe(413)
+    expect(await response.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' })
+    expect(requestSelfieEmbeddingMock).not.toHaveBeenCalled()
   })
 
   it('does not send the selfie to Modal when attendee access fails', async () => {

@@ -115,6 +115,7 @@ export interface MatchResponse {
     height: number
     faces: Array<{ bbox: BBox; isMatch: boolean }>
   }>
+  assetTtlSeconds?: number
   totalMatches: number
   processingTime: number
 }
@@ -144,6 +145,7 @@ export interface OrganizerEventResponse {
   name: string
   passcode: string
   invite_token: string
+  retry_photo_ids?: string[]
   created_at: number
   expires_at: number
   status: string

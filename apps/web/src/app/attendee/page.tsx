@@ -21,6 +21,8 @@ export default function AttendeePage() {
   const [selfie, setSelfie] = useState<string | null>(null)
   const [consent, setConsent] = useState(false)
   const [matches, setMatches] = useState<MatchResponse | null>(null)
+  const [galleryDeadline, setGalleryDeadline] = useState<number | null>(null)
+  const [galleryExpired, setGalleryExpired] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [eventName, setEventName] = useState('')
@@ -121,11 +123,15 @@ export default function AttendeePage() {
     setStep('matching')
     setLoading(true)
     setError('')
+    const requestedAt = Date.now()
     try {
       const data = await matchSelfie(eventId, {
         ...(passcode ? { passcode } : { inviteToken }),
         selfieData: selfie,
       })
+      setGalleryDeadline(requestedAt + (data.assetTtlSeconds ?? 300) * 1000)
+      setGalleryExpired(false)
+      setSelfie(null)
       setMatches(data)
       setStep('gallery')
     } catch (err) {
@@ -134,6 +140,25 @@ export default function AttendeePage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  useEffect(() => {
+    if (step !== 'gallery' || galleryDeadline === null) return
+    const timer = window.setTimeout(expireGallery, Math.max(0, galleryDeadline - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [step, galleryDeadline])
+
+  function expireGallery() {
+    setGalleryExpired(true)
+    setLightboxIndex(null)
+  }
+
+  function retakeAfterExpiry() {
+    setMatches(null)
+    setGalleryDeadline(null)
+    setGalleryExpired(false)
+    setConsent(false)
+    setStep('selfie')
   }
 
   function reset() {
@@ -347,13 +372,23 @@ export default function AttendeePage() {
                   description="We couldn't find you in any of the event photos. This can happen if the photos haven't been fully processed yet."
                   action={{ label: 'Find Another Event', onClick: reset }}
                 />
+              ) : galleryExpired ? (
+                <EmptyState
+                  title="Photo links expired"
+                  description="Take another selfie to reopen your gallery."
+                  action={{ label: 'Reopen gallery', onClick: retakeAfterExpiry }}
+                />
               ) : (
                 <>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     {matches.matches.map((photo, i) => (
                       <FadeIn key={photo.photoId} delay={Math.min(i * 0.04, 0.3)}>
                         <button
-                          onClick={() => setLightboxIndex(i)}
+                          onClick={() => {
+                            if (galleryDeadline !== null && Date.now() >= galleryDeadline)
+                              expireGallery()
+                            else setLightboxIndex(i)
+                          }}
                           className="group relative rounded-photo overflow-hidden bg-oat aspect-square w-full border border-border/60 transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta focus-visible:ring-offset-2"
                         >
                           <img
@@ -390,6 +425,12 @@ export default function AttendeePage() {
                         />
                         <a
                           href={matches.matches[lightboxIndex].url}
+                          onClick={(event) => {
+                            if (galleryDeadline !== null && Date.now() >= galleryDeadline) {
+                              event.preventDefault()
+                              expireGallery()
+                            }
+                          }}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="absolute bottom-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
