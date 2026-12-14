@@ -235,7 +235,8 @@ def open_rgb_image(data: bytes):
     from PIL import Image, ImageOps
 
     with Image.open(BytesIO(data)) as image:
-        return ImageOps.exif_transpose(image).convert("RGB")
+        ImageOps.exif_transpose(image, in_place=True)
+        return image.convert("RGB")
 
 
 def image_from_data_url(data_url: str):
