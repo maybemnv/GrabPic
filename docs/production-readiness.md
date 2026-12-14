@@ -32,11 +32,11 @@ PRs #12–18 merged.
 
 ## Verification ledger
 
-- Frozen install, API/web/type package checks, Worker dry run, Pages Functions compilation, and static export passed. Vitest passed 136 cases and skipped 16 deployed-infrastructure cases. Next.js reports no
+- Frozen install, API/web/type package checks, Worker dry run, Pages Functions compilation, and static export passed. Vitest passed 143 cases and skipped 16 deployed-infrastructure cases. Next.js reports no
   installed ESLint package, so lint evidence refers to TypeScript checks.
 - Python processor unit suite passed all 34 cases. Bytecode compilation passed. The EXIF
   regression uses a generated solid-color JPEG and mocked inference.
 - All 24 browser regressions passed, plus desktop/mobile smoke checks. They use a synthetic camera and mocked API, including expired links, failed-batch resume and consent.
 - The deployment probe was run against the live baseline; the acceptance
-  harness ran against local mock responses with no external photos or inference. A real run requires authorized fixtures. That harness is not a
+  harness ran against local mock responses with no external photos or inference. Regressions reject production Convex/queue bindings before event creation, catch leftover thumbnails, and cover missing, incorrect and valid processor tokens. A real run requires authorized fixtures. That harness is not a
   production inference, privacy, persistence or latency result.

@@ -21,24 +21,60 @@ Do not use scraped photos or benchmark datasets. Save a manifest alongside the f
 }
 ```
 
+Before running:
+
+- Use the dedicated staging Worker's canonical `workers.dev` URL. Supply a
+  Cloudflare token with Workers Scripts Read, Queues Read, and Workers R2
+  Storage Read (or bucket item read), scoped to the staging account and
+  resources where possible. Load `STAGING_CF_READ_TOKEN` through a private
+  environment. The token goes only to the authenticated Cloudflare API.
+- Expose `CONVEX_URL`, `R2_ENDPOINT`, `R2_BUCKET`, `WEB_BASE_URL` and the
+  three `PROCESSOR_*_URL` bindings as plain-text staging configuration.
+  Keep actual credentials in secret bindings. Cloudflare redacts secret
+  values, so uninspectable URL bindings fail preflight.
+- Verify Render's callback and its own R2 credentials in the provider dashboard.
+  The preflight checks the Worker's processor URL bindings, not Render's
+  private environment. Freeze staging deployments and binding edits during
+  the run. The script verifies one active Worker version and rechecks it
+  immediately before event creation.
+
 Run from the repo root using Node 22 or later:
 
 ```sh
-RUN_GRABPIC_ACCEPTANCE=staging API_ORIGIN="https://your-staging-worker.example" \
-WEB_ORIGIN="https://your-staging-pages.example" \
-STAGING_R2_ORIGIN="https://your-account-id.r2.cloudflarestorage.com" \
-STAGING_R2_BUCKET="grabpic-isolated-staging" node scripts/staging-acceptance.mjs /private/path/manifest.json
+RUN_GRABPIC_ACCEPTANCE=staging \
+API_ORIGIN="https://grabpic-staging.your-account.workers.dev" \
+WEB_ORIGIN="https://grabpic-staging.pages.dev" \
+STAGING_CF_ACCOUNT_ID="your-cloudflare-account-id" \
+STAGING_CONVEX_ORIGIN="https://your-staging-deployment.convex.cloud" \
+STAGING_PROCESSOR_ORIGIN="https://your-staging-processor.onrender.com" \
+STAGING_PROCESSING_QUEUE="grabpic-staging-jobs" \
+STAGING_DEAD_LETTER_QUEUE="grabpic-staging-dead" \
+STAGING_R2_ORIGIN="https://your-cloudflare-account-id.r2.cloudflarestorage.com" \
+STAGING_R2_BUCKET="grabpic-isolated-staging" \
+node scripts/staging-acceptance.mjs /private/path/manifest.json
 ```
 
-The script refuses the known production hosts and production R2 bucket. It pins signed assets to the given staging endpoint, bucket and disposable event prefix. It creates a one-day disposable
-event, resolves the invite and passcode, uploads signed originals, starts
-processing, polls readiness, checks exact match membership and fetches signed
-thumbnails and originals. It attempts deletion in `finally` and checks the
-event and one previously signed original are gone. Keep the printed event and
-job IDs private for operational follow-up. A hard process kill can bypass
-cleanup. If deletion fails, inspect and clean up the disposable event before
-running again. Run against a verified isolated stack even if the CLI accepts
-its URL.
+Authenticated preflight verifies the Worker hostname and its deployed Convex
+endpoint, R2 bucket binding and signing configuration, processor endpoints,
+queue producer, consumers and dead-letter route. It refuses known production
+resources and verifies permission to list the isolated R2 bucket. If any
+identity or binding check fails, the script stops before event creation.
+
+The script creates a one-day disposable event, resolves the invite and passcode,
+uploads signed originals, starts processing, checks exact match membership, and
+fetches signed assets. It verifies the expected original and both thumbnail
+sizes for every uploaded photo, including nonmatches, through the authenticated
+R2 listing. If any fixture fails processing or thumbnail generation, the run
+fails and still attempts cleanup.
+
+The `finally` block deletes the disposable event, checks organizer access returns
+404, checks the previously exercised signed gallery URLs are inaccessible, and
+verifies the authenticated R2 event prefix is empty. A signed URL that stops
+working alone is not proof of object deletion. Verify Convex face, embedding,
+and job cleanup, plus SQLite cancellation, payload cleanup and replay-guard
+behavior separately. Keep printed IDs private. A hard process kill can bypass
+cleanup. If deletion verification fails, inspect the staging resources before
+retrying.
 
 Complete the browser and operational portions separately:
 
