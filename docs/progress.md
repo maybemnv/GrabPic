@@ -1,3 +1,5 @@
+> Historical record. See the [current production readiness tracker](production-readiness.md) for observed deployments and release gates.
+
 ### GrabPic
 
 Last updated: 2026-10-16
