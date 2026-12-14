@@ -67,8 +67,9 @@ node scripts/check-deployment.mjs
 ```
 
 Supply `PROCESSOR_ORIGIN` and the existing processor tokens from a private
-environment for authenticated checks. Empty payloads exercise auth and validation
-without creating jobs or records. Worker `/health/processing` checks only
+environment for authenticated checks. The processor probe expects 401 for a
+missing or incorrect token on each protected endpoint and 422 for an
+authorized empty payload. These requests create no jobs or records. Worker `/health/processing` checks only
 authenticated Convex. Render `/health` checks SQLite access and `/ready` checks
 loaded models plus SQLite access. Neither establishes matching or disk persistence.
 

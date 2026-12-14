@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 
 const { WEB_ORIGIN, API_ORIGIN, PROCESSOR_ORIGIN, PROCESSOR_TOKEN, PROCESSOR_CALLBACK_TOKEN } =
   process.env
@@ -98,12 +99,17 @@ if (processor) {
     async (response) => (await response.json()).status === 'ready',
     90_000,
   )
-  if (ready && PROCESSOR_TOKEN) {
+  if (ready) {
+    const wrong = 'grabpic-invalid-probe-' + randomUUID()
     for (const path of ['/process', '/cancel', '/embed']) {
-      await check('Processor authenticates ' + path, processor + path, 422, post(PROCESSOR_TOKEN))
+      await check('Processor rejects missing token ' + path, processor + path, 401, post())
+      await check('Processor rejects incorrect token ' + path, processor + path, 401, post(wrong))
+      if (PROCESSOR_TOKEN) {
+        await check('Processor authenticates ' + path, processor + path, 422, post(PROCESSOR_TOKEN))
+      }
     }
-  } else if (PROCESSOR_TOKEN) {
-    console.log('Authenticated processor checks skipped because readiness failed')
+  } else {
+    console.log('Processor authentication checks skipped because readiness failed')
   }
 }
 if (!PROCESSOR_CALLBACK_TOKEN) console.log('Authenticated Worker callback check skipped')
