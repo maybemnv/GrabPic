@@ -1,3 +1,5 @@
+> Historical record. See the [current production readiness tracker](production-readiness.md) for observed deployments and release gates.
+
 ---
 title: GrabPic Infrastructure and Deployment Handoff
 project: maybemnv/GrabPic

@@ -1,3 +1,5 @@
+> Historical record. See the [current production readiness tracker](../production-readiness.md) for observed deployments and release gates.
+
 # GrabPic production recovery audit
 
 Audit performed 2026-11-28 against freshly fetched `origin/master`:

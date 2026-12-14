@@ -63,7 +63,9 @@ export function useOrganizerWorkflow() {
       const saved = await getEvent(eventId.trim(), token)
       let photoIds: unknown = null
       try {
-        photoIds = JSON.parse(sessionStorage.getItem(`grabpic:uploaded:${saved.id}`) || 'null')
+        photoIds =
+          saved.retry_photo_ids ??
+          JSON.parse(sessionStorage.getItem(`grabpic:uploaded:${saved.id}`) || 'null')
       } catch {
         // Storage may be unavailable; saved credentials still restore the event.
       }

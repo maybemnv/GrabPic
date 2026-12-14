@@ -1,3 +1,5 @@
+> Historical record. See the [current production readiness tracker](production-readiness.md) for observed deployments and release gates.
+
 > Historical release-blocker record for the Modal phase. See [deployment.md](deployment.md) for the current OCI and Pages release gates.
 
 # Release Blockers — Tracking

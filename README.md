@@ -10,25 +10,14 @@ flowchart LR
   Worker --> Convex
   Worker --> R2
   Worker --> Queue[Cloudflare Queue]
-  Queue --> OCI[OCI CPU processor]
-  OCI --> R2
-  OCI -->|authenticated callbacks| Worker
+  Queue --> Render[Render Docker processor]
+  Render --> R2
+  Render -->|authenticated callbacks| Worker
 ```
 
-Cloudflare Pages serves a static Next.js export and an invite redirect Function. The Worker remains the only public application API. The processor runs FastAPI behind Nginx on OCI and never receives Convex credentials. The selfie and batch paths use the same pinned FaceNet weights. An E2.1.Micro VM is unproven for the under-five-second matching target, so a measured staging gate is mandatory.
+Cloudflare Pages serves a static Next.js export and an invite redirect Function. The Worker is the public application API. One Render Docker instance runs the pinned CPU models and uses SQLite for job recovery. The private pilot requires persistent storage and measured staging acceptance.
 
-Deployment progress (2026-10-16 IST): Convex and Worker preview database health
-are verified; R2 credential checks passed. OCI setup, Pages deployment, queue/cron
-activation, and measured staging acceptance remain open. See the
-[verified deployment snapshot](docs/GRABPIC_AGENT_DEPLOYMENT.md#9-current-known-status-as-of-2026-10-16)
-and [progress checklist](docs/progress.md) before resuming deployment.
-
-Live checks on 2026-11-29 returned HTTP 200 from the Worker `/health` and
-`/health/processing` routes and from the production Convex `system:health` query;
-the processor callback route rejected unauthenticated and malformed posts as
-expected. This confirms reachability and token agreement only. Processing, queue
-delivery, cron, inference, and connectivity from Render remain unverified. See
-[deployment](docs/deployment.md#live-worker-and-convex-checks-2026-11-29).
+See the [production readiness tracker](docs/production-readiness.md) and [deployment runbook](docs/deployment.md) for current versions, evidence and release gates.
 
 ## Local development and verification
 
@@ -52,7 +41,7 @@ CI runs the build, type checks, deterministic contracts, and processor tests wit
 - `apps/api`: Hono Worker, Queue consumer, Convex functions
 - `ml`: pinned CPU processor and persistent job API
 - `functions/e/[code].ts`: Pages invite redirect
-- `deploy/oci`: Nginx and systemd examples
+- `deploy/oci`: historical deployment examples
 - `packages/types`: shared contracts
 - `tests`: deterministic contracts and opt-in infrastructure tests
 

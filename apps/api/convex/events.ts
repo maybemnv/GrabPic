@@ -26,6 +26,7 @@ const organizerEvent = v.object({
   tier: v.string(),
   matchThreshold: v.number(),
   clusteringEps: v.number(),
+  retryPhotoIds: v.optional(v.array(v.string())),
 })
 
 export const create = mutation({
@@ -132,7 +133,21 @@ export const getOrganizerEvent = query({
     const event = await eventByPublicId(ctx, args.publicId)
     if (!event) return null
     requireOrganizer(event, args.organizerTokenHash)
+    let retryPhotoIds: string[] | undefined
+    if (event.status === 'failed') {
+      const job = await ctx.db
+        .query('processingJobs')
+        .withIndex('by_event_status', (q) => q.eq('eventId', event._id).eq('status', 'failed'))
+        .first()
+      if (job) {
+        const photos = await Promise.all(job.photoIds.map((id) => ctx.db.get(id)))
+        if (photos.every((photo) => photo?.eventId === event._id)) {
+          retryPhotoIds = photos.flatMap((photo) => (photo ? [photo.publicId] : []))
+        }
+      }
+    }
     return {
+      retryPhotoIds,
       publicId: event.publicId,
       name: event.name,
       passcode: event.passcode,

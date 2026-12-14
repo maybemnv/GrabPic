@@ -47,11 +47,11 @@ export async function submitProcessing(
     sanitizedError: 'Processing queue did not accept the request',
     now: Math.floor(Date.now() / 1000),
   })
-  sentry.captureException(result.error, {
-    route: 'processingQueue',
-    eventId: job.event_id,
-    jobId: job.job_id,
-  })
+  sentry.captureMessage(
+    'Processing queue rejected submission',
+    { eventId: job.event_id, jobId: job.job_id },
+    'error',
+  )
   return false
 }
 

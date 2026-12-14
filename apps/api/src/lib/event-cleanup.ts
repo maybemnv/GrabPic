@@ -155,8 +155,11 @@ export async function cleanupEventResources({
   )
   if (failedKeys.length > 0) {
     await recordFailure(client, serviceSecret, eventId, 'R2 asset deletion failed')
-    log?.error('event: R2 asset deletion failed', { eventId, failedKeys })
-    sentry?.captureMessage('Event R2 asset deletion failed', { eventId, failedKeys })
+    log?.error('event: R2 asset deletion failed', { eventId, failedCount: failedKeys.length })
+    sentry?.captureMessage('Event R2 asset deletion failed', {
+      eventId,
+      failedCount: failedKeys.length,
+    })
     return failureResult(state, failedKeys, allObjectKeys.length - failedKeys.length)
   }
 

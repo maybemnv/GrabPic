@@ -98,6 +98,13 @@ app.post('/results', async (c) => {
         sanitizedError: 'Processor processing failed',
         now,
       })
+      const meta = {
+        eventId: parsed.data.eventId,
+        jobId: parsed.data.jobId,
+        attempt: parsed.data.attempt,
+      }
+      c.get('logger').error('processor: job failed', meta)
+      c.get('sentry').captureMessage('Processor job failed', meta, 'error')
       return c.json(result)
     }
 

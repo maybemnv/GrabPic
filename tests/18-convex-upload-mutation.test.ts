@@ -89,6 +89,26 @@ describe('Convex upload confirmation mutation', () => {
     expect(state.jobs).toHaveLength(1)
   })
 
+  it('returns failed batch IDs only to the authorized organizer', async () => {
+    const t = convexTest(schema, modules)
+    await t.mutation(api.events.create, createEventArgs())
+    await t.mutation(api.uploads.confirm, confirmArgs())
+    const args = { serviceSecret, publicId: 'evt_1234abcd', organizerTokenHash }
+    expect((await t.query(api.events.getOrganizerEvent, args))?.retryPhotoIds).toBeUndefined()
+    await t.run(async (ctx) => {
+      const event = (await ctx.db.query('events').first())!
+      const job = (await ctx.db.query('processingJobs').first())!
+      await ctx.db.patch(event._id, { status: 'failed' })
+      await ctx.db.patch(job._id, { status: 'failed' })
+    })
+    expect((await t.query(api.events.getOrganizerEvent, args))?.retryPhotoIds).toEqual([
+      'photo_11111111',
+    ])
+    await expect(
+      t.query(api.events.getOrganizerEvent, { ...args, organizerTokenHash: 'b'.repeat(64) }),
+    ).rejects.toThrow('UNAUTHORIZED')
+  })
+
   it('replays completed confirmation without accepting a different collection', async () => {
     const t = convexTest(schema, modules)
     await t.mutation(api.events.create, createEventArgs())

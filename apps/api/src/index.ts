@@ -94,9 +94,9 @@ app.use('*', async (c, next) => {
   })
 })
 
-app.onError((err, c) => {
+app.onError((_error, c) => {
   const sentry = c.get('sentry')
-  sentry.captureException(err, { path: sanitizeRequestPath(c.req.url), method: c.req.method })
+  sentry.captureMessage('Unhandled API error', { method: c.req.method }, 'error')
   return c.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, 500)
 })
 
@@ -158,7 +158,8 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (controller, env, 
           bucket: env.PHOTOS,
         })
       } catch {
-        sentry.captureMessage('Orphan photo reconciliation failed')
+        log.error('cron: orphan photo reconciliation failed')
+        sentry.captureMessage('Orphan photo reconciliation failed', undefined, 'error')
       }
     })(),
   )

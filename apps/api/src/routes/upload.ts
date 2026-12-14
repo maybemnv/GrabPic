@@ -100,8 +100,8 @@ app.post('/', async (c) => {
     if (hasConvexError(err, 'EVENT_DELETING')) {
       return c.json({ error: 'Event is no longer accepting uploads', code: 'UPLOADS_CLOSED' }, 409)
     }
-    log.error('upload: generate urls error', { eventId, error: String(err) })
-    sentry.captureException(err, { route: 'generateUploadUrls', eventId })
+    log.error('upload: generate urls error', { eventId })
+    sentry.captureMessage('Upload signing failed', { eventId }, 'error')
     return c.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, 500)
   }
 })
@@ -249,8 +249,8 @@ app.post('/confirm', async (c) => {
     if (hasConvexError(err, 'MAX_PHOTOS_EXCEEDED')) {
       return c.json({ error: 'Event photo limit exceeded', code: 'MAX_PHOTOS_EXCEEDED' }, 409)
     }
-    log.error('upload: confirm error', { eventId, error: String(err) })
-    sentry.captureException(err, { route: 'confirmUpload', eventId })
+    log.error('upload: confirm error', { eventId })
+    sentry.captureMessage('Upload confirmation failed', { eventId }, 'error')
     return c.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, 500)
   }
 })
