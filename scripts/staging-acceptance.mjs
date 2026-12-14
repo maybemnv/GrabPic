@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
+import { stagingCloudflare } from './staging-cloudflare.mjs'
 
 const { API_ORIGIN, WEB_ORIGIN, STAGING_R2_ORIGIN, STAGING_R2_BUCKET, RUN_GRABPIC_ACCEPTANCE } =
   process.env
@@ -95,8 +96,17 @@ async function useAsset(url, label, options, expected = 200) {
   }
 }
 
+const cloudflare = stagingCloudflare({
+  apiOrigin: API_ORIGIN,
+  webOrigin: WEB_ORIGIN,
+  r2Origin: r2.origin,
+  bucket: STAGING_R2_BUCKET,
+})
 let original
 try {
+  const version = await cloudflare.verify()
+  await cloudflare.assertActive(version)
+  console.log('Authenticated staging Worker and resource bindings verified')
   const event = await api('Create event', '/events', {
     method: 'POST',
     expected: 201,
