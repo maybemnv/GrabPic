@@ -94,9 +94,9 @@ app.use('*', async (c, next) => {
   })
 })
 
-app.onError((err, c) => {
+app.onError((_error, c) => {
   const sentry = c.get('sentry')
-  sentry.captureException(err, { path: sanitizeRequestPath(c.req.url), method: c.req.method })
+  sentry.captureMessage('Unhandled API error', { method: c.req.method }, 'error')
   return c.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, 500)
 })
 

@@ -99,8 +99,8 @@ app.post('/', async (c) => {
       201,
     )
   } catch (err) {
-    log.error('event: create error', { error: String(err) })
-    sentry.captureException(err, { route: 'createEvent' })
+    log.error('event: create error')
+    sentry.captureMessage('Event creation failed', undefined, 'error')
     return c.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, 500)
   }
 })

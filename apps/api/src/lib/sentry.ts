@@ -4,7 +4,6 @@ export function createSentryReporter(
   dsn: string | undefined,
   waitUntil?: (promise: Promise<unknown>) => void,
 ): {
-  captureException: (error: unknown, meta?: Record<string, unknown>) => void
   captureMessage: (
     message: string,
     meta?: Record<string, unknown>,
@@ -13,7 +12,6 @@ export function createSentryReporter(
 } {
   if (!dsn) {
     return {
-      captureException: (_err: unknown, _meta?: Record<string, unknown>) => {},
       captureMessage: (
         _msg: string,
         _meta?: Record<string, unknown>,
@@ -60,26 +58,11 @@ export function createSentryReporter(
       })
       if (!response.ok) console.warn('Sentry delivery failed', response.status)
     } catch {
-      // Silently fail — don't let Sentry itself cause errors
+      console.warn('Sentry delivery failed')
     }
   }
 
   return {
-    captureException: (err: unknown, meta?: Record<string, unknown>) => {
-      const error =
-        err instanceof Error
-          ? { message: err.message, name: err.name, stack: err.stack }
-          : { message: String(err) }
-
-      send({
-        event_id: crypto.randomUUID().replaceAll('-', ''),
-        timestamp: new Date().toISOString(),
-        exception: { values: [error] },
-        extra: meta,
-        level: 'error',
-      })
-    },
-
     captureMessage: (
       msg: string,
       meta?: Record<string, unknown>,

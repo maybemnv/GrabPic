@@ -84,8 +84,8 @@ app.post('/', async (c) => {
         c.env.PROCESSOR_TOKEN,
         selfieData,
       )
-    } catch (embeddingError) {
-      log.warn('match: selfie embedding failed', { eventId, error: String(embeddingError) })
+    } catch {
+      log.warn('match: selfie embedding failed', { eventId })
       return c.json({ error: 'Unable to process selfie', code: 'EMBEDDING_FAILED' }, 502)
     }
 

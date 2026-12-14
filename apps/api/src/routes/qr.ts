@@ -47,7 +47,7 @@ app.get('/:eventId', async (c) => {
     if (hasConvexError(err, 'UNAUTHORIZED')) {
       return c.json({ error: 'Organizer authorization required', code: 'UNAUTHORIZED' }, 401)
     }
-    log.error('qr: generation error', { eventId, error: String(err) })
+    log.error('qr: generation error', { eventId })
     return c.json({ error: 'Failed to generate QR code', code: 'INTERNAL_ERROR' }, 500)
   }
 })
