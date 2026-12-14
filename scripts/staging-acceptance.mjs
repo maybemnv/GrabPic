@@ -102,7 +102,7 @@ const cloudflare = stagingCloudflare({
   r2Origin: r2.origin,
   bucket: STAGING_R2_BUCKET,
 })
-let original
+const galleryUrls = []
 try {
   const version = await cloudflare.verify()
   await cloudflare.assertActive(version)
@@ -152,7 +152,19 @@ try {
     },
   })
   assert.equal(uploadUrls.length, fixtures.length)
-  for (const upload of uploadUrls) assertAsset(upload.uploadUrl)
+  const uploadedIds = new Set()
+  for (const { photoId, uploadUrl } of uploadUrls) {
+    assert(
+      /^photo_[a-f0-9]{8}$/.test(photoId) && !uploadedIds.has(photoId),
+      'Invalid upload photo ID',
+    )
+    uploadedIds.add(photoId)
+    assertAsset(uploadUrl)
+    assert.equal(
+      new URL(uploadUrl).pathname,
+      `/${STAGING_R2_BUCKET}/events/${eventId}/${photoId}.jpg`,
+    )
+  }
   for (const [index, upload] of uploadUrls.entries()) {
     const bytes = await readJpeg(fixtures[index].path)
     assert.equal(bytes.length, fixtures[index].size, 'Fixture changed after signing')
@@ -179,6 +191,17 @@ try {
     assert(Date.now() < until, 'Processing exceeded 10 minutes')
     await new Promise((done) => setTimeout(done, 5_000))
   }
+  const prefix = 'events/' + eventId + '/'
+  const expectedKeys = [...uploadedIds].flatMap((id) =>
+    ['', 'thumbs/200/', 'thumbs/800/'].map((dir) => prefix + dir + id + '.jpg'),
+  )
+  const assets = await cloudflare.list(prefix)
+  const actualKeys = new Set(assets.keys)
+  assert(
+    !assets.truncated && expectedKeys.every((key) => actualKeys.has(key)),
+    'Expected every uploaded original and both thumbnail sizes before deletion',
+  )
+  console.log('Verified ' + expectedKeys.length + ' R2 objects before deletion')
   const start = performance.now()
   const gallery = await api('Selfie match', eventPath + '/match', {
     method: 'POST',
@@ -197,11 +220,10 @@ try {
       matchedCount: gallery.matches.length,
     }),
   )
-  assertAsset(gallery.matches[0].url)
-  original = gallery.matches[0].url
   for (const photo of gallery.matches) {
     await useAsset(photo.thumbnailUrl, 'Signed thumbnail')
     await useAsset(photo.url, 'Signed original')
+    galleryUrls.push(photo.thumbnailUrl, photo.url)
   }
 } catch (error) {
   process.exitCode = 1
@@ -216,15 +238,35 @@ try {
         true,
       )
       await api('Deleted event is inaccessible', eventPath, { organizer: true, expected: 404 })
-      if (original) {
-        assertAsset(original)
-        const response = await fetch(original, { redirect: 'manual', signal: timeout() })
-        assert.equal(response.status, 404, 'Previously signed original should be gone')
-        await response.body?.cancel()
+      const [links, storage] = await Promise.allSettled([
+        (async () => {
+          if (!galleryUrls.length) return
+          for (const url of galleryUrls) {
+            const response = await fetch(url, { redirect: 'manual', signal: timeout() })
+            await response.body?.cancel()
+            assert(
+              [403, 404, 410].includes(response.status),
+              'Previously signed gallery URL still accessible',
+            )
+          }
+          console.log('Previously signed gallery URLs are inaccessible')
+        })(),
+        (async () => {
+          const assets = await cloudflare.list('events/' + eventId + '/')
+          assert(
+            !assets.truncated && assets.keys.length === 0,
+            'R2 event prefix is not empty after deletion',
+          )
+          console.log('R2 event prefix is empty after deletion')
+        })(),
+      ])
+      for (const result of [links, storage]) {
+        if (result.status === 'rejected') throw result.reason
       }
       console.log('Disposable event deleted')
-    } catch {
+    } catch (error) {
       process.exitCode = 1
+      console.error(error.name === 'AssertionError' ? error.message.split('\n')[0] : error.name)
       console.error(
         'Deletion verification failed for ' + eventId + '. Check staging resources privately.',
       )
