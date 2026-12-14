@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 
-const { API_ORIGIN, WEB_ORIGIN, RUN_GRABPIC_ACCEPTANCE } = process.env
+const { API_ORIGIN, WEB_ORIGIN, STAGING_R2_ORIGIN, STAGING_R2_BUCKET, RUN_GRABPIC_ACCEPTANCE } =
+  process.env
 const productionOrigin =
   /(?:^|\.)(?:grabpic\.app|grabpic\.pages\.dev|grabpic-api\.manavkauahal99\.workers\.dev|grabpic-duo6\.onrender\.com)$/
 assert.equal(RUN_GRABPIC_ACCEPTANCE, 'staging', 'Explicit staging opt-in required')
@@ -13,6 +14,18 @@ for (const value of [API_ORIGIN, WEB_ORIGIN]) {
     'Use dedicated HTTPS staging origins',
   )
 }
+const r2 = new URL(STAGING_R2_ORIGIN)
+assert(
+  r2.protocol === 'https:' &&
+    r2.origin === STAGING_R2_ORIGIN &&
+    /\.r2\.cloudflarestorage\.com$/.test(r2.hostname),
+  'Supply the dedicated staging R2 endpoint',
+)
+assert(
+  /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(STAGING_R2_BUCKET ?? '') &&
+    STAGING_R2_BUCKET !== 'grabpic-photos',
+  'Supply the dedicated staging bucket',
+)
 const manifest = process.argv[2]
 assert(manifest, 'Supply the path to an authorized photo manifest')
 const { selfie, photos } = JSON.parse(await readFile(manifest, 'utf8'))
@@ -30,10 +43,14 @@ async function readJpeg(path) {
 const selfieBytes = await readJpeg(selfie)
 assert(selfieBytes.length <= 10 * 1024 * 1024, 'Use a selfie at most 10 MiB')
 const fixtures = await Promise.all(
-  photos.map(async (photo) => ({
-    ...photo,
-    bytes: await readJpeg(photo.path),
-  })),
+  photos.map(async (photo) => {
+    const info = await stat(resolve(dirname(manifest), photo.path))
+    assert(
+      info.isFile() && info.size > 3 && info.size <= 50 * 1024 * 1024,
+      'Each event JPEG must fit the upload limit',
+    )
+    return { ...photo, size: info.size }
+  }),
 )
 const timeout = () => AbortSignal.timeout(60_000)
 let organizerToken
@@ -55,8 +72,19 @@ async function api(label, path, { method = 'GET', body, organizer = false, expec
   return response.json()
 }
 
+function assertAsset(url) {
+  const asset = new URL(url)
+  assert(
+    asset.origin === r2.origin &&
+      !asset.username &&
+      !asset.password &&
+      asset.pathname.startsWith(`/${STAGING_R2_BUCKET}/events/${eventId}/`),
+    'Signed asset must belong to the staging bucket and disposable event',
+  )
+}
+
 async function useAsset(url, label, options, expected = 200) {
-  assert.equal(new URL(url).protocol, 'https:', label)
+  assertAsset(url)
   const response = await fetch(url, { signal: timeout(), redirect: 'manual', ...options })
   assert.equal(response.status, expected, label)
   if (options?.method !== 'PUT' && expected === 200) {
@@ -106,19 +134,22 @@ try {
     method: 'POST',
     organizer: true,
     body: {
-      photos: fixtures.map(({ path, bytes }) => ({
+      photos: fixtures.map(({ path, size }) => ({
         filename: basename(path),
-        size: bytes.length,
+        size,
         type: 'image/jpeg',
       })),
     },
   })
   assert.equal(uploadUrls.length, fixtures.length)
+  for (const upload of uploadUrls) assertAsset(upload.uploadUrl)
   for (const [index, upload] of uploadUrls.entries()) {
+    const bytes = await readJpeg(fixtures[index].path)
+    assert.equal(bytes.length, fixtures[index].size, 'Fixture changed after signing')
     await useAsset(upload.uploadUrl, 'Signed PUT', {
       method: 'PUT',
       headers: { 'Content-Type': 'image/jpeg' },
-      body: fixtures[index].bytes,
+      body: bytes,
     })
   }
   const confirmation = await api('Confirm upload', eventPath + '/upload/confirm', {
@@ -156,6 +187,7 @@ try {
       matchedCount: gallery.matches.length,
     }),
   )
+  assertAsset(gallery.matches[0].url)
   original = gallery.matches[0].url
   for (const photo of gallery.matches) {
     await useAsset(photo.thumbnailUrl, 'Signed thumbnail')
@@ -175,6 +207,7 @@ try {
       )
       await api('Deleted event is inaccessible', eventPath, { organizer: true, expected: 404 })
       if (original) {
+        assertAsset(original)
         const response = await fetch(original, { redirect: 'manual', signal: timeout() })
         assert.equal(response.status, 404, 'Previously signed original should be gone')
         await response.body?.cancel()

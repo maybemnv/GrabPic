@@ -25,10 +25,12 @@ Run from the repo root using Node 22 or later:
 
 ```sh
 RUN_GRABPIC_ACCEPTANCE=staging API_ORIGIN="https://your-staging-worker.example" \
-WEB_ORIGIN="https://your-staging-pages.example" node scripts/staging-acceptance.mjs /private/path/manifest.json
+WEB_ORIGIN="https://your-staging-pages.example" \
+STAGING_R2_ORIGIN="https://your-account-id.r2.cloudflarestorage.com" \
+STAGING_R2_BUCKET="grabpic-isolated-staging" node scripts/staging-acceptance.mjs /private/path/manifest.json
 ```
 
-The script refuses the known production hosts. It creates a one-day disposable
+The script refuses the known production hosts and production R2 bucket. It pins signed assets to the given staging endpoint, bucket and disposable event prefix. It creates a one-day disposable
 event, resolves the invite and passcode, uploads signed originals, starts
 processing, polls readiness, checks exact match membership and fetches signed
 thumbnails and originals. It attempts deletion in `finally` and checks the
