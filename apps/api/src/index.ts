@@ -158,7 +158,8 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (controller, env, 
           bucket: env.PHOTOS,
         })
       } catch {
-        sentry.captureMessage('Orphan photo reconciliation failed')
+        log.error('cron: orphan photo reconciliation failed')
+        sentry.captureMessage('Orphan photo reconciliation failed', undefined, 'error')
       }
     })(),
   )
